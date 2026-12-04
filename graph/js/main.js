@@ -26,7 +26,20 @@ const mobilePeqBtn = document.getElementById('mobilePeqBtn');
 const closeSidebarBtn = document.getElementById('closeSidebarBtn');
 const drawerBackdrop = document.getElementById('drawerBackdrop');
 
-const isMobileViewport = () => window.matchMedia('(max-width: 820px)').matches;
+const mobileMq = window.matchMedia('(max-width: 820px)');
+const isMobileViewport = () => mobileMq.matches;
+
+mobileMq.addEventListener('change', () => {
+    document.documentElement.classList.add('no-transitions');
+    if (!mobileMq.matches) {
+        sidebarEl.classList.remove('mobile-open');
+    }
+    syncBackdrop();
+    void document.documentElement.offsetHeight;
+    requestAnimationFrame(() => {
+        document.documentElement.classList.remove('no-transitions');
+    });
+});
 
 function syncBackdrop() {
     if (!drawerBackdrop) return;

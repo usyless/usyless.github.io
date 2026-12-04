@@ -805,6 +805,11 @@ input[type="checkbox"] {
     transition: 200ms ease-in-out !important;
 }
 
+.no-transitions,
+.no-transitions * {
+    transition: none !important;
+}
+
 /* Mobile & Compact Viewport Layout */
 @media (max-width: 820px) {
     :root {
