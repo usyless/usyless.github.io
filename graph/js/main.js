@@ -33,7 +33,7 @@ function syncBackdrop() {
     const anyOpen = isMobileViewport() && (
         sidebarEl.classList.contains('mobile-open') || peqPanel.isOpen()
     );
-    drawerBackdrop.classList.toggle('hidden', !anyOpen);
+    drawerBackdrop.classList.toggle('visible', anyOpen);
 }
 
 function setMobileSidebarOpen(open) {
@@ -572,7 +572,7 @@ let dragCounter = 0;
 window.addEventListener('dragenter', (e) => {
     e.preventDefault();
     dragCounter++;
-    dropOverlay.classList.remove('hidden');
+    dropOverlay.classList.add('visible');
 });
 
 window.addEventListener('dragover', (e) => {
@@ -582,13 +582,13 @@ window.addEventListener('dragover', (e) => {
 window.addEventListener('dragleave', (e) => {
     e.preventDefault();
     dragCounter = Math.max(0, dragCounter - 1);
-    if (dragCounter === 0) dropOverlay.classList.add('hidden');
+    if (dragCounter === 0) dropOverlay.classList.remove('visible');
 });
 
 window.addEventListener('drop', async (e) => {
     e.preventDefault();
     dragCounter = 0;
-    dropOverlay.classList.add('hidden');
+    dropOverlay.classList.remove('visible');
     if (e.dataTransfer?.files?.length) {
         const dropTarget = e.target;
         if (dropTarget === targetUploadBtn || targetUploadBtn.contains(dropTarget)) {

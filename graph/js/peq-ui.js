@@ -285,7 +285,9 @@ export function initPEQPanel(state, { onVisibilityChange } = {}) {
     }
 
     function setOpen(open) {
-        peqSidebar.classList.toggle('hidden', !open);
+        peqSidebar.classList.toggle('collapsed', !open);
+        peqSidebar.setAttribute('aria-hidden', String(!open));
+        peqSidebar.inert = !open;
         if (typeof onVisibilityChange === 'function') {
             onVisibilityChange(open);
         }
@@ -306,7 +308,7 @@ export function initPEQPanel(state, { onVisibilityChange } = {}) {
     }
 
     function toggle() {
-        if (peqSidebar.classList.contains('hidden')) {
+        if (peqSidebar.classList.contains('collapsed')) {
             openForItem(selectedId);
         } else {
             close();
@@ -455,5 +457,5 @@ export function initPEQPanel(state, { onVisibilityChange } = {}) {
     renderBands();
     populateCurveSelect();
 
-    return { openForItem, close, toggle, isOpen: () => !peqSidebar.classList.contains('hidden') };
+    return { openForItem, close, toggle, isOpen: () => !peqSidebar.classList.contains('collapsed') };
 }

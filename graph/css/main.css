@@ -477,6 +477,12 @@ input[type="checkbox"] {
     gap: var(--spacing);
     z-index: 50;
     pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+#dropOverlay.visible {
+    opacity: 1;
 }
 
 #dropOverlay h2 {
@@ -587,6 +593,22 @@ input[type="checkbox"] {
     flex-direction: column;
     row-gap: var(--spacing-larger);
     padding: var(--spacing-larger);
+    transition: width 0.3s ease, min-width 0.3s ease, padding 0.3s ease, border-left-width 0.3s ease, opacity 0.25s ease;
+}
+
+#peqSidebar > * {
+    min-width: 280px;
+}
+
+#peqSidebar.collapsed {
+    width: 0;
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-left-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
 }
 
 #peqSidebar h3 {
@@ -842,10 +864,14 @@ input[type="checkbox"] {
         background: rgba(0, 0, 0, 0.5);
         backdrop-filter: blur(2px);
         z-index: 55;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
     }
 
-    #drawerBackdrop.hidden {
-        display: none;
+    #drawerBackdrop.visible {
+        opacity: 1;
+        pointer-events: auto;
     }
 
     #sidebar {
@@ -858,7 +884,7 @@ input[type="checkbox"] {
         max-width: 86vw;
         z-index: 60;
         transform: translateX(-105%);
-        transition: transform 0.22s ease;
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
     }
 
     #sidebar.mobile-open {
@@ -880,6 +906,23 @@ input[type="checkbox"] {
         max-width: 94vw;
         z-index: 60;
         box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+        transform: translateX(0);
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    #peqSidebar > * {
+        min-width: 0;
+    }
+
+    #peqSidebar.collapsed {
+        width: min(360px, 94vw);
+        min-width: 0;
+        padding: var(--spacing-larger);
+        border-left-width: 1px;
+        opacity: 1;
+        transform: translateX(105%);
+        box-shadow: none;
+        pointer-events: none;
     }
 
     #main-content {
@@ -898,7 +941,8 @@ input[type="checkbox"] {
         position: static;
         flex-shrink: 0;
         height: var(--tray-height);
-        transition: height 0.22s ease;
+        overflow: hidden;
+        transition: height 0.25s ease;
         transform: none !important;
     }
 
@@ -906,8 +950,13 @@ input[type="checkbox"] {
         height: var(--tray-bar-height);
     }
 
+    #curveTrayOuter {
+        transition: opacity 0.2s ease;
+    }
+
     #curveTrayContainer.collapsed #curveTrayOuter {
-        display: none;
+        opacity: 0;
+        pointer-events: none;
     }
 
     #curveTrayBar {

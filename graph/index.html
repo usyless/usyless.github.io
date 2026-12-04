@@ -45,7 +45,7 @@
         <button type="button" class="standardButton mobileBarBtn" id="mobilePeqBtn" aria-label="Open PEQ tools">PEQ</button>
     </header>
 
-    <div id="drawerBackdrop" class="hidden"></div>
+    <div id="drawerBackdrop"></div>
 
     <div id="sidebar">
         <div class="sidebarSection" id="title" title="UsyGraph">
@@ -200,7 +200,7 @@
             <div id="graphSvgWrapper">
                 <svg id="graphSvg" role="img" aria-label="Frequency Response Graph"></svg>
             </div>
-            <div id="dropOverlay" class="hidden">
+            <div id="dropOverlay">
                 <h2>Drop CSV / TXT Files Here</h2>
                 <div>2 columns → Frequency Response &nbsp;•&nbsp; 4 columns → Preference Bounds</div>
             </div>
@@ -223,7 +223,7 @@
         </div>
     </div>
 
-    <aside id="peqSidebar" class="hidden" aria-label="Parametric EQ Tools">
+    <aside id="peqSidebar" class="collapsed" aria-label="Parametric EQ Tools" aria-hidden="true" inert>
         <div class="sidebarSection peqHeader">
             <div class="fieldRow">
                 <h3>PEQ Tools</h3>
