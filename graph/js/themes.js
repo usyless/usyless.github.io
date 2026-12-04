@@ -39,6 +39,12 @@ export function initThemes(onThemeApplied) {
         requestAnimationFrame(() => onThemeApplied?.());
     });
 
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (currentTheme() === 'default') {
+            switchToTheme('default');
+        }
+    });
+
     const themeSwitchButton = document.getElementById('themeSwitch');
     if (!themeSwitchButton) return;
 
