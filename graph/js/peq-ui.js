@@ -5,8 +5,10 @@ import {
     computePreampDb,
     exportEqualizerAPO,
     parseEqualizerAPO,
-    exportWaveletGraphicEQ
+    exportWaveletGraphicEQ,
+    computeAutoEQ
 } from './peq.js';
+import { applyTilt, DEFAULT_PIVOT_FREQ } from './dsp.js';
 import { createPopup } from './popups.js';
 
 function defaultBands() {
@@ -47,6 +49,11 @@ export function initPEQPanel(state) {
     const peqCurveSelect = document.getElementById('peqCurveSelect');
     const peqStatusText = document.getElementById('peqStatusText');
     const applyNewPeqBtn = document.getElementById('applyNewPeqBtn');
+    const autoEqTargetSelect = document.getElementById('autoEqTargetSelect');
+    const autoEqMinFreq = document.getElementById('autoEqMinFreq');
+    const autoEqMaxFreq = document.getElementById('autoEqMaxFreq');
+    const autoEqBtn = document.getElementById('autoEqBtn');
+    const autoEqStatus = document.getElementById('autoEqStatus');
     const peqPreampBadge = document.getElementById('peqPreampBadge');
     const peqBandList = document.getElementById('peqBandList');
     const addPeqBandBtn = document.getElementById('addPeqBandBtn');
@@ -77,6 +84,57 @@ export function initPEQPanel(state) {
         }
     }
 
+    function updateAutoEqButtonState() {
+        const source = getSelectedItem();
+        const target = autoEqTargetSelect.value ? state.getItem(autoEqTargetSelect.value) : null;
+        const canRun = Boolean(source && target && target.id !== source.id && draftFilters.length > 0);
+        autoEqBtn.disabled = !canRun;
+    }
+
+    function populateAutoEqTargetSelect() {
+        const prev = autoEqTargetSelect.value;
+        autoEqTargetSelect.innerHTML = '';
+
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = 'Select a target…';
+        autoEqTargetSelect.appendChild(emptyOpt);
+
+        const candidates = state.items.filter(i => i.id !== selectedId);
+        const targets = candidates.filter(i => i.kind === 'target');
+        const prefs = candidates.filter(i => i.kind === 'preference');
+        const frs = candidates.filter(i => i.kind === 'fr');
+
+        const appendGroup = (label, list) => {
+            if (list.length === 0) return;
+            const group = document.createElement('optgroup');
+            group.label = label;
+            for (const item of list) {
+                const opt = document.createElement('option');
+                opt.value = item.id;
+                opt.textContent = item.isGroup ? `${item.name} (L+R)` : item.name;
+                group.appendChild(opt);
+            }
+            autoEqTargetSelect.appendChild(group);
+        };
+
+        appendGroup('Targets', targets);
+        appendGroup('Preference Bounds', prefs);
+        appendGroup('Frequency Responses', frs);
+
+        if (prev && candidates.some(i => i.id === prev)) {
+            autoEqTargetSelect.value = prev;
+        } else if (targets.length > 0) {
+            autoEqTargetSelect.value = targets[0].id;
+        } else if (prefs.length > 0) {
+            autoEqTargetSelect.value = prefs[0].id;
+        } else {
+            autoEqTargetSelect.value = '';
+        }
+
+        updateAutoEqButtonState();
+    }
+
     function updateStatus() {
         const item = getSelectedItem();
         if (!item) {
@@ -92,6 +150,7 @@ export function initPEQPanel(state) {
             applyNewPeqBtn.textContent = 'Create PEQ Curve';
             applyNewPeqBtn.disabled = false;
         }
+        updateAutoEqButtonState();
     }
 
     function populateCurveSelect() {
@@ -117,6 +176,7 @@ export function initPEQPanel(state) {
             selectedId = '';
             peqCurveSelect.value = '';
         }
+        populateAutoEqTargetSelect();
         updateStatus();
     }
 
@@ -209,6 +269,7 @@ export function initPEQPanel(state) {
             peqBandList.appendChild(row);
         });
         updatePreampDisplay();
+        updateAutoEqButtonState();
     }
 
     function selectCurve(id) {
@@ -219,6 +280,7 @@ export function initPEQPanel(state) {
             draftFilters = item.peqFilters.map(f => ({ ...f }));
             renderBands();
         }
+        populateAutoEqTargetSelect();
         updateStatus();
     }
 
@@ -245,7 +307,58 @@ export function initPEQPanel(state) {
     });
 
     peqCurveSelect.addEventListener('change', () => {
+        autoEqStatus.textContent = '';
         selectCurve(peqCurveSelect.value);
+    });
+
+    autoEqTargetSelect.addEventListener('change', () => {
+        autoEqStatus.textContent = '';
+        updateAutoEqButtonState();
+    });
+
+    autoEqBtn.addEventListener('click', () => {
+        const source = getSelectedItem();
+        const target = autoEqTargetSelect.value ? state.getItem(autoEqTargetSelect.value) : null;
+        if (!source || !target) return;
+
+        const maxBands = draftFilters.length;
+        if (maxBands === 0) {
+            autoEqStatus.textContent = 'Add at least 1 filter band to run Auto EQ.';
+            return;
+        }
+
+        const minF = parseFloat(autoEqMinFreq.value);
+        const maxF = parseFloat(autoEqMaxFreq.value);
+        if (!Number.isFinite(minF) || !Number.isFinite(maxF) || minF < 20 || maxF > 20000 || minF >= maxF) {
+            autoEqStatus.textContent = 'Enter a valid Min Hz < Max Hz range (20–20000 Hz).';
+            return;
+        }
+
+        const pivot = state.settings.tiltPivotFreq || DEFAULT_PIVOT_FREQ;
+        const rawSourcePts = (source.isPEQ && source.basePoints) ? source.basePoints : source.points;
+        const sourcePts = applyTilt(rawSourcePts, source.tilt || 0, pivot, ['db']);
+        const targetPts = applyTilt(target.points, target.tilt || 0, pivot, ['db']);
+
+        const result = computeAutoEQ(sourcePts, targetPts, {
+            maxBands,
+            minFreq: minF,
+            maxFreq: maxF
+        });
+
+        if (result.usedBands === 0) {
+            autoEqStatus.textContent = `Already within ${result.rmseAfter.toFixed(2)} dB RMSE of "${target.name}".`;
+            return;
+        }
+
+        draftFilters = result.filters;
+        renderBands();
+        commitIfEditingPEQ();
+
+        const bandLabel = `${result.usedBands} band${result.usedBands === 1 ? '' : 's'}`;
+        const rmseText = `RMSE ${result.rmseBefore.toFixed(2)} → ${result.rmseAfter.toFixed(2)} dB`;
+        autoEqStatus.textContent = source.isPEQ
+            ? `Auto EQ: ${bandLabel} (${rmseText}).`
+            : `Auto EQ: ${bandLabel} (${rmseText}). Click "Create PEQ Curve" to plot.`;
     });
 
     applyNewPeqBtn.addEventListener('click', () => {

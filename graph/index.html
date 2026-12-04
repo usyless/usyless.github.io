@@ -224,6 +224,30 @@
             </div>
         </div>
 
+        <div class="sidebarSection peqAutoEqSection">
+            <h3>Auto EQ</h3>
+            <div class="fieldGroup">
+                <label for="autoEqTargetSelect">Target Curve</label>
+                <select id="autoEqTargetSelect">
+                    <option value="">Select a target…</option>
+                </select>
+            </div>
+            <div class="inlineInputs">
+                <div>
+                    <label for="autoEqMinFreq" title="Minimum frequency for Auto EQ (Hz)">Min Hz</label>
+                    <input type="number" id="autoEqMinFreq" min="20" max="20000" step="10" value="20"/>
+                </div>
+                <div>
+                    <label for="autoEqMaxFreq" title="Maximum frequency for Auto EQ (Hz)">Max Hz</label>
+                    <input type="number" id="autoEqMaxFreq" min="20" max="20000" step="100" value="20000"/>
+                </div>
+            </div>
+            <div class="presetButtons">
+                <button type="button" class="standardButton" id="autoEqBtn" title="Calculate optimal PEQ to match the selected target using up to the currently visible number of bands">Auto EQ</button>
+            </div>
+            <div id="autoEqStatus" class="peqStatus"></div>
+        </div>
+
         <div class="sidebarSection peqBandsSection">
             <div class="fieldRow">
                 <h3>Filter Bands</h3>
