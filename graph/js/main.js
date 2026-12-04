@@ -8,6 +8,13 @@ import { initAbout } from './about.js';
 import { initUpdater } from './updater.js';
 import { initPEQPanel } from './peq-ui.js';
 import { createPopup } from './popups.js';
+import {
+    loadSavedLibrary,
+    saveCurveToLibrary,
+    removeCurveFromLibrary,
+    isCurveSaved,
+    makeLibraryId
+} from './storage.js';
 
 const graphSvg = document.getElementById('graphSvg');
 const graph = new FrequencyGraph(graphSvg, state);
@@ -78,6 +85,8 @@ const prefFileInput = document.getElementById('prefFileInput');
 const frUploadBtn = document.getElementById('frUploadBtn');
 const targetUploadBtn = document.getElementById('targetUploadBtn');
 const prefUploadBtn = document.getElementById('prefUploadBtn');
+const savedLibrarySection = document.getElementById('savedLibrarySection');
+const savedLibraryList = document.getElementById('savedLibraryList');
 
 // DOM elements — sidebar settings
 const yRangeInput = document.getElementById('yRangeInput');
@@ -205,6 +214,71 @@ function updateStats() {
     trayStats.textContent = parts.length ? parts.join(' • ') : 'No curves loaded';
 }
 
+function renderSavedLibrary() {
+    if (!savedLibrarySection || !savedLibraryList) return;
+    const saved = loadSavedLibrary();
+    savedLibraryList.innerHTML = '';
+
+    if (saved.length === 0) {
+        savedLibrarySection.classList.add('hidden');
+        return;
+    }
+
+    savedLibrarySection.classList.remove('hidden');
+
+    const groups = [
+        { kind: 'target', label: 'Targets' },
+        { kind: 'preference', label: 'Preference Bounds' },
+        { kind: 'fr', label: 'Frequency Responses' }
+    ];
+
+    for (const g of groups) {
+        const list = saved.filter(e => e.kind === g.kind);
+        if (list.length === 0) continue;
+
+        const header = document.createElement('div');
+        header.className = 'savedGroupLabel';
+        header.textContent = g.label;
+        savedLibraryList.appendChild(header);
+
+        for (const entry of list) {
+            const row = document.createElement('div');
+            row.className = 'savedItemRow';
+
+            const loadBtn = document.createElement('button');
+            loadBtn.type = 'button';
+            loadBtn.className = 'standardButton savedItemLoadBtn';
+            loadBtn.textContent = `+ ${entry.name}`;
+            loadBtn.title = `Load saved ${g.label.slice(0, -1).toLowerCase()} "${entry.name}" onto the graph`;
+            loadBtn.addEventListener('click', () => {
+                const pts = entry.points.map(p => ({ ...p }));
+                if (entry.kind === 'preference') {
+                    state.addPreferenceBound(entry.filename, pts);
+                } else if (entry.kind === 'target') {
+                    state.addTarget(entry.filename, pts);
+                } else {
+                    state.addFrequencyResponse(entry.filename, pts);
+                }
+                if (isMobileViewport()) setMobileSidebarOpen(false);
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'standardButton iconBtn removeBtn savedItemDelBtn';
+            delBtn.textContent = '✕';
+            delBtn.title = `Remove "${entry.name}" from saved library`;
+            delBtn.addEventListener('click', () => {
+                removeCurveFromLibrary(entry.id);
+                renderSavedLibrary();
+                renderCurveList();
+            });
+
+            row.append(loadBtn, delBtn);
+            savedLibraryList.appendChild(row);
+        }
+    }
+}
+
 const EYE_OPEN_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
@@ -290,6 +364,36 @@ function renderCurveList() {
             peqPanel.openForItem(item.id);
         });
         actionCell.appendChild(eqBtn);
+
+        if (item.kind === 'fr') {
+            const saved = isCurveSaved('fr', item.name);
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = saved ? 'standardButton splitBtn is-saved' : 'standardButton splitBtn';
+            saveBtn.textContent = saved ? 'Saved' : 'Save';
+            saveBtn.title = saved
+                ? 'Saved in browser storage for later use (click to remove)'
+                : 'Save this frequency response in browser storage for later use';
+            saveBtn.addEventListener('click', () => {
+                if (isCurveSaved('fr', item.name)) {
+                    removeCurveFromLibrary(makeLibraryId('fr', item.name));
+                } else {
+                    const res = saveCurveToLibrary({
+                        kind: 'fr',
+                        name: item.name,
+                        filename: item.filename,
+                        points: item.points
+                    });
+                    if (!res.ok) {
+                        createPopup(res.error || 'Could not save curve.', { buttons: 'Ok' });
+                        return;
+                    }
+                }
+                renderSavedLibrary();
+                renderCurveList();
+            });
+            actionCell.appendChild(saveBtn);
+        }
 
         if (item.isGroup) {
             const splitBtn = document.createElement('button');
@@ -394,20 +498,26 @@ async function loadFiles(fileList, mode) {
                     failed.push(`${file.name} (expected 4 columns: freq, db, upper_db, lower_db)`);
                     continue;
                 }
-                state.addPreferenceBound(file.name, pts);
+                const item = state.addPreferenceBound(file.name, pts);
+                saveCurveToLibrary({ kind: 'preference', name: item.name, filename: item.filename, points: item.points });
+                renderSavedLibrary();
             } else if (mode === 'target') {
                 const pts = parseFRData(text);
                 if (pts.length < 2) {
                     failed.push(`${file.name} (expected freq, db columns)`);
                     continue;
                 }
-                state.addTarget(file.name, pts);
+                const item = state.addTarget(file.name, pts);
+                saveCurveToLibrary({ kind: 'target', name: item.name, filename: item.filename, points: item.points });
+                renderSavedLibrary();
             } else if (mode === 'auto') {
                 const prefPts = parsePreferenceBounds(text);
                 const looksLikePrefBounds = prefPts.length >= 2 &&
                     prefPts.filter(p => p.lower <= p.db + 1e-6 && p.db <= p.upper + 1e-6).length >= prefPts.length * 0.8;
                 if (looksLikePrefBounds) {
-                    state.addPreferenceBound(file.name, prefPts);
+                    const item = state.addPreferenceBound(file.name, prefPts);
+                    saveCurveToLibrary({ kind: 'preference', name: item.name, filename: item.filename, points: item.points });
+                    renderSavedLibrary();
                 } else {
                     const frPts = parseFRData(text);
                     if (frPts.length < 2) {
@@ -658,5 +768,6 @@ initThemes(() => graph.render());
 initAbout();
 initUpdater();
 syncSidebarFromState();
+renderSavedLibrary();
 renderCurveList();
 graph.render();

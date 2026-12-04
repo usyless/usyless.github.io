@@ -1,4 +1,4 @@
-const cacheName = 'v3';
+const cacheName = 'v4';
 
 const contentToCache = [
     './favicon.svg',
@@ -20,6 +20,7 @@ const contentToCache = [
     './js/peq-ui.js',
     './js/popups.js',
     './js/state.js',
+    './js/storage.js',
     './js/themes.js',
     './js/updater.js',
 
