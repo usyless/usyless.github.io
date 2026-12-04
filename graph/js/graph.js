@@ -194,6 +194,10 @@ export class FrequencyGraph {
         const rect = parent.getBoundingClientRect();
         this.width = Math.max(200, Math.floor(rect.width));
         this.height = Math.max(180, Math.floor(rect.height));
+        const compact = this.width < 520;
+        this.padding = compact
+            ? { top: 14, right: 12, bottom: 38, left: 44 }
+            : { top: 24, right: 24, bottom: 42, left: 56 };
         this.svg.setAttribute('viewBox', `0 0 ${this.width} ${this.height}`);
         this.svg.setAttribute('width', String(this.width));
         this.svg.setAttribute('height', String(this.height));
@@ -323,19 +327,26 @@ export class FrequencyGraph {
         // Empty state
         this.emptyLayer.innerHTML = '';
         if (this.state.items.length === 0) {
+            const compact = this.width < 520;
             const title = svgEl('text', {
                 x: pLeft + pW / 2,
                 y: pTop + pH / 2 - 10,
-                class: 'svg-empty-title'
+                class: 'svg-empty-title',
+                ...(compact ? { style: 'font-size: 13px;' } : {})
             });
-            title.textContent = 'Upload or Drop FR / Target / Preference Bound CSV or TXT Files';
+            title.textContent = compact
+                ? 'Tap ☰ Controls to Load FR / Target Files'
+                : 'Upload or Drop FR / Target / Preference Bound CSV or TXT Files';
 
             const sub = svgEl('text', {
                 x: pLeft + pW / 2,
-                y: pTop + pH / 2 + 16,
-                class: 'svg-empty-sub'
+                y: pTop + pH / 2 + 14,
+                class: 'svg-empty-sub',
+                ...(compact ? { style: 'font-size: 11px;' } : {})
             });
-            sub.textContent = 'Scroll to zoom Y-axis  •  Drag vertically to pan';
+            sub.textContent = compact
+                ? 'Drag vertically to pan Y-axis'
+                : 'Scroll to zoom Y-axis  •  Drag vertically to pan';
             this.emptyLayer.append(title, sub);
         }
 

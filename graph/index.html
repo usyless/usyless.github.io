@@ -36,10 +36,22 @@
         </div>
     </noscript>
 
+    <header id="mobileTopBar">
+        <button type="button" class="standardButton mobileBarBtn" id="mobileMenuBtn" aria-label="Open controls">☰ Controls</button>
+        <div class="mobileBrand">
+            <img src="./favicon.svg" alt="UsyGraph" draggable="false"/>
+            <span>UsyGraph</span>
+        </div>
+        <button type="button" class="standardButton mobileBarBtn" id="mobilePeqBtn" aria-label="Open PEQ tools">PEQ</button>
+    </header>
+
+    <div id="drawerBackdrop" class="hidden"></div>
+
     <div id="sidebar">
         <div class="sidebarSection" id="title" title="UsyGraph">
             <img src="./favicon.svg" alt="UsyGraph" draggable="false" id="usygraph-logo">
             <h2 id="usygraph-text">UsyGraph</h2>
+            <button type="button" class="standardButton iconBtn mobileOnly" id="closeSidebarBtn" title="Close controls" aria-label="Close controls">✕</button>
         </div>
 
         <button class="sidebarSection standardButton hidden" id="updateAvailable">

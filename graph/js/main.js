@@ -11,7 +11,65 @@ import { createPopup } from './popups.js';
 
 const graphSvg = document.getElementById('graphSvg');
 const graph = new FrequencyGraph(graphSvg, state);
-const peqPanel = initPEQPanel(state);
+
+// Mobile drawers & backdrop
+const sidebarEl = document.getElementById('sidebar');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const mobilePeqBtn = document.getElementById('mobilePeqBtn');
+const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+const isMobileViewport = () => window.matchMedia('(max-width: 820px)').matches;
+
+function syncBackdrop() {
+    if (!drawerBackdrop) return;
+    const anyOpen = isMobileViewport() && (
+        sidebarEl.classList.contains('mobile-open') || peqPanel.isOpen()
+    );
+    drawerBackdrop.classList.toggle('hidden', !anyOpen);
+}
+
+function setMobileSidebarOpen(open) {
+    sidebarEl.classList.toggle('mobile-open', open);
+    if (open && isMobileViewport()) {
+        peqPanel.close();
+    }
+    syncBackdrop();
+}
+
+const peqPanel = initPEQPanel(state, {
+    onVisibilityChange: (open) => {
+        if (open && isMobileViewport()) {
+            sidebarEl.classList.remove('mobile-open');
+        }
+        syncBackdrop();
+    }
+});
+
+mobileMenuBtn?.addEventListener('click', () => {
+    setMobileSidebarOpen(!sidebarEl.classList.contains('mobile-open'));
+});
+
+closeSidebarBtn?.addEventListener('click', () => {
+    setMobileSidebarOpen(false);
+});
+
+mobilePeqBtn?.addEventListener('click', () => {
+    peqPanel.toggle();
+});
+
+drawerBackdrop?.addEventListener('click', () => {
+    sidebarEl.classList.remove('mobile-open');
+    peqPanel.close();
+    syncBackdrop();
+});
+
+window.addEventListener('resize', () => {
+    if (!isMobileViewport()) {
+        sidebarEl.classList.remove('mobile-open');
+    }
+    syncBackdrop();
+});
 
 // DOM elements — uploads
 const frFileInput = document.getElementById('frFileInput');
@@ -384,16 +442,19 @@ prefUploadBtn.addEventListener('click', () => prefFileInput.click());
 frFileInput.addEventListener('change', async () => {
     await loadFiles(frFileInput.files, 'fr');
     frFileInput.value = '';
+    if (isMobileViewport()) setMobileSidebarOpen(false);
 });
 
 targetFileInput.addEventListener('change', async () => {
     await loadFiles(targetFileInput.files, 'target');
     targetFileInput.value = '';
+    if (isMobileViewport()) setMobileSidebarOpen(false);
 });
 
 prefFileInput.addEventListener('change', async () => {
     await loadFiles(prefFileInput.files, 'preference');
     prefFileInput.value = '';
+    if (isMobileViewport()) setMobileSidebarOpen(false);
 });
 
 // Drag and drop anywhere on window
@@ -565,8 +626,14 @@ clearAllBtn.addEventListener('click', () => {
     state.clearAll();
 });
 
-// Keyboard shortcut: 'h' toggles curve tray (matching UsyTrace's 'h' for image queue)
+// Keyboard shortcut: 'h' toggles curve tray, Escape closes mobile drawers
 window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isMobileViewport()) {
+        sidebarEl.classList.remove('mobile-open');
+        peqPanel.close();
+        syncBackdrop();
+        return;
+    }
     if (!state.keyBindsEnabled) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;

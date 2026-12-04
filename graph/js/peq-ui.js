@@ -42,7 +42,7 @@ async function copyWithFeedback(button, text) {
     }, 1200);
 }
 
-export function initPEQPanel(state) {
+export function initPEQPanel(state, { onVisibilityChange } = {}) {
     const peqSidebar = document.getElementById('peqSidebar');
     const openPeqBtn = document.getElementById('openPeqBtn');
     const closePeqBtn = document.getElementById('closePeqBtn');
@@ -284,8 +284,15 @@ export function initPEQPanel(state) {
         updateStatus();
     }
 
+    function setOpen(open) {
+        peqSidebar.classList.toggle('hidden', !open);
+        if (typeof onVisibilityChange === 'function') {
+            onVisibilityChange(open);
+        }
+    }
+
     function openForItem(id) {
-        peqSidebar.classList.remove('hidden');
+        setOpen(true);
         populateCurveSelect();
         if (id && state.getItem(id)) {
             selectCurve(id);
@@ -294,17 +301,21 @@ export function initPEQPanel(state) {
         }
     }
 
-    openPeqBtn.addEventListener('click', () => {
+    function close() {
+        setOpen(false);
+    }
+
+    function toggle() {
         if (peqSidebar.classList.contains('hidden')) {
             openForItem(selectedId);
         } else {
-            peqSidebar.classList.add('hidden');
+            close();
         }
-    });
+    }
 
-    closePeqBtn.addEventListener('click', () => {
-        peqSidebar.classList.add('hidden');
-    });
+    openPeqBtn.addEventListener('click', toggle);
+
+    closePeqBtn.addEventListener('click', close);
 
     peqCurveSelect.addEventListener('change', () => {
         autoEqStatus.textContent = '';
@@ -444,5 +455,5 @@ export function initPEQPanel(state) {
     renderBands();
     populateCurveSelect();
 
-    return { openForItem };
+    return { openForItem, close, toggle, isOpen: () => !peqSidebar.classList.contains('hidden') };
 }
