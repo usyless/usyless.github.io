@@ -29,16 +29,21 @@ const drawerBackdrop = document.getElementById('drawerBackdrop');
 const mobileMq = window.matchMedia('(max-width: 820px)');
 const isMobileViewport = () => mobileMq.matches;
 
-mobileMq.addEventListener('change', () => {
+let resizeTransitionTimer = null;
+function suppressTransitionsBriefly() {
     document.documentElement.classList.add('no-transitions');
+    clearTimeout(resizeTransitionTimer);
+    resizeTransitionTimer = setTimeout(() => {
+        document.documentElement.classList.remove('no-transitions');
+    }, 150);
+}
+
+mobileMq.addEventListener('change', () => {
+    suppressTransitionsBriefly();
     if (!mobileMq.matches) {
         sidebarEl.classList.remove('mobile-open');
     }
     syncBackdrop();
-    void document.documentElement.offsetHeight;
-    requestAnimationFrame(() => {
-        document.documentElement.classList.remove('no-transitions');
-    });
 });
 
 function syncBackdrop() {
@@ -85,6 +90,7 @@ drawerBackdrop?.addEventListener('click', () => {
 });
 
 window.addEventListener('resize', () => {
+    suppressTransitionsBriefly();
     if (!isMobileViewport()) {
         sidebarEl.classList.remove('mobile-open');
     }
