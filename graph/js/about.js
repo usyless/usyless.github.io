@@ -73,7 +73,13 @@ export function initAbout() {
         desc.textContent = 'All processing is performed locally in your browser.';
 
         const tips = document.createElement('h6');
-        tips.textContent = 'Companion tool to UsyTrace. Supports FR curves, targets, preference bounds, L+R auto-grouping, compensation, tilt, and smoothing.';
+        tips.append('Companion tool to ');
+        const traceLink = document.createElement('a');
+        traceLink.href = 'https://usyless.uk/trace/';
+        traceLink.target = '_blank';
+        traceLink.rel = 'noopener';
+        traceLink.textContent = 'UsyTrace';
+        tips.append(traceLink, '. Supports FR curves, targets, preference bounds, L+R auto-grouping, compensation, tilt, and smoothing.');
 
         innerWrapper.append(title, subtitle, desc, tips);
         wrapper.append(logoWrapper, innerWrapper);

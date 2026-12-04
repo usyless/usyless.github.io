@@ -782,6 +782,63 @@ state.subscribe((reason) => {
     graph.render();
 });
 
+// Direct import from UsyTrace (via localStorage handoff, BroadcastChannel, or postMessage)
+const PENDING_IMPORT_KEY = 'usygraph:pendingImport';
+
+function importExternalTrace(payload) {
+    if (!payload || typeof payload.text !== 'string') return false;
+    const pts = parseFRData(payload.text);
+    if (pts.length < 2) return false;
+    const name = (typeof payload.name === 'string' && payload.name.trim()) ? payload.name.trim() : 'trace.csv';
+    state.addFrequencyResponse(name, pts);
+    return true;
+}
+
+function consumePendingImports() {
+    try {
+        const raw = window.localStorage.getItem(PENDING_IMPORT_KEY);
+        if (!raw) return;
+        window.localStorage.removeItem(PENDING_IMPORT_KEY);
+        const parsed = JSON.parse(raw);
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of items) {
+            importExternalTrace(item);
+        }
+    } catch (err) {
+        console.warn('Failed to consume pending UsyTrace import:', err);
+    }
+}
+
+function initExternalImport() {
+    consumePendingImports();
+
+    if (typeof BroadcastChannel !== 'undefined') {
+        try {
+            const channel = new BroadcastChannel('usygraph-import');
+            channel.addEventListener('message', (e) => {
+                const msg = e.data;
+                if (!msg || typeof msg !== 'object') return;
+                if (msg.type === 'ping') {
+                    channel.postMessage({ type: 'pong', id: msg.id });
+                } else if (msg.type === 'import') {
+                    if (importExternalTrace(msg)) {
+                        channel.postMessage({ type: 'ack', id: msg.id });
+                    }
+                }
+            });
+        } catch (err) {
+            console.warn('BroadcastChannel unavailable:', err);
+        }
+    }
+
+    window.addEventListener('message', (e) => {
+        const msg = e.data;
+        if (msg && msg.type === 'usygraph-import' && typeof msg.text === 'string') {
+            importExternalTrace(msg);
+        }
+    });
+}
+
 // Initialize themes, about popup, service worker updater, sidebar, curve list, and initial render
 initThemes(() => graph.render());
 initAbout();
@@ -790,3 +847,4 @@ syncSidebarFromState();
 renderSavedLibrary();
 renderCurveList();
 graph.render();
+initExternalImport();
