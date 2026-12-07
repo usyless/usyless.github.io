@@ -121,6 +121,25 @@
             </div>
         </div>
 
+        <div class="sidebarSection" id="xAxisSection">
+            <h3>X-Axis Range</h3>
+            <div class="inlineInputs">
+                <div>
+                    <label for="xMinFreqInput" title="Minimum frequency displayed on the X axis (Hz)">Min Hz</label>
+                    <input type="number" id="xMinFreqInput" min="1" max="100000" step="1" value="20"/>
+                </div>
+                <div>
+                    <label for="xMaxFreqInput" title="Maximum frequency displayed on the X axis (Hz)">Max Hz</label>
+                    <input type="number" id="xMaxFreqInput" min="10" max="200000" step="100" value="20000"/>
+                </div>
+            </div>
+            <div class="presetButtons" id="xRangePresets">
+                <button type="button" class="standardButton" data-min="20" data-max="20000" active>20–20k</button>
+                <button type="button" class="standardButton" data-min="10" data-max="40000">10–40k</button>
+                <button type="button" class="standardButton" data-min="1" data-max="100000">1–100k</button>
+            </div>
+        </div>
+
         <div class="sidebarSection" id="normSection">
             <h3>Normalisation</h3>
             <div class="formatToggle" id="normModeToggle" role="group" aria-label="Normalisation Mode">
@@ -131,17 +150,17 @@
 
             <div class="fieldGroup" id="normFreqGroup">
                 <label for="normFreqInput" title="Frequency at which all lines are aligned">Align Frequency (Hz)</label>
-                <input type="number" id="normFreqInput" min="20" max="20000" step="10" value="1000"/>
+                <input type="number" id="normFreqInput" min="1" max="200000" step="10" value="1000"/>
             </div>
 
             <div class="inlineInputs hidden" id="normAvgGroup">
                 <div>
                     <label for="normAvgMinInput" title="Lower bound of average range (Hz)">Min Hz</label>
-                    <input type="number" id="normAvgMinInput" min="20" max="20000" step="10" value="300"/>
+                    <input type="number" id="normAvgMinInput" min="1" max="200000" step="10" value="300"/>
                 </div>
                 <div>
                     <label for="normAvgMaxInput" title="Upper bound of average range (Hz)">Max Hz</label>
-                    <input type="number" id="normAvgMaxInput" min="20" max="20000" step="50" value="3000"/>
+                    <input type="number" id="normAvgMaxInput" min="1" max="200000" step="50" value="3000"/>
                 </div>
             </div>
 
@@ -176,7 +195,7 @@
             </div>
             <div class="fieldGroup">
                 <label for="tiltPivotInput" title="Pivot frequency for tilt in Hz (default 1000 Hz)">Tilt Pivot (Hz)</label>
-                <input type="number" id="tiltPivotInput" min="20" max="20000" step="10" value="1000"/>
+                <input type="number" id="tiltPivotInput" min="1" max="200000" step="10" value="1000"/>
             </div>
         </div>
 
@@ -192,6 +211,20 @@
 
         <div class="sidebarSection" id="displaySection">
             <h3>Display</h3>
+            <div class="fieldRow">
+                <label for="fixedAspectRatioCheck" title="Keep the graph at a consistent aspect ratio regardless of screen size or sidebars">Fixed aspect ratio</label>
+                <input type="checkbox" id="fixedAspectRatioCheck" checked/>
+            </div>
+            <div class="fieldGroup" id="aspectRatioGroup">
+                <label for="aspectRatioSelect" title="Aspect ratio used when fixed aspect ratio is enabled">Aspect Ratio</label>
+                <select id="aspectRatioSelect">
+                    <option value="16:9" selected>16:9</option>
+                    <option value="2:1">2:1</option>
+                    <option value="16:10">16:10</option>
+                    <option value="4:3">4:3</option>
+                    <option value="21:9">21:9</option>
+                </select>
+            </div>
             <div class="fieldRow">
                 <label for="showLegendCheck">Show legend</label>
                 <input type="checkbox" id="showLegendCheck" checked/>

@@ -3,21 +3,62 @@
 import { MIN_FREQ, MAX_FREQ, evaluateCurve, interpolateLogX } from './dsp.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const LOG_MIN = Math.log10(MIN_FREQ);
-const LOG_MAX = Math.log10(MAX_FREQ);
 
-const X_ALL_TICKS = [
-    20, 30, 40, 50, 60, 70, 80, 90,
-    100, 200, 300, 400, 500, 600, 700, 800, 900,
-    1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000,
-    10000, 20000
-];
+export function parseAspectRatio(ratioStr) {
+    if (typeof ratioStr === 'number' && Number.isFinite(ratioStr) && ratioStr > 0) {
+        return ratioStr;
+    }
+    const parts = String(ratioStr || '16:9').split(/[:/]/).map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[0] > 0 && parts[1] > 0) {
+        return parts[0] / parts[1];
+    }
+    return 16 / 9;
+}
 
-const X_MAJOR_LABELS = new Set([
-    20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000
-]);
+export function computeFittedSize(availW, availH, fixedAspectRatio, aspectRatioStr = '16:9') {
+    const safeW = Math.max(200, Math.floor(availW));
+    const safeH = Math.max(120, Math.floor(availH));
+    if (!fixedAspectRatio) {
+        return { width: safeW, height: Math.max(180, safeH) };
+    }
+    const ratio = parseAspectRatio(aspectRatioStr);
+    let w = safeW;
+    let h = w / ratio;
+    if (h > safeH) {
+        h = safeH;
+        w = h * ratio;
+    }
+    return {
+        width: Math.max(200, Math.floor(w)),
+        height: Math.max(100, Math.floor(h))
+    };
+}
 
-const X_DECADE_TICKS = new Set([100, 1000, 10000]);
+export function generateLogXTicks(xMin, xMax) {
+    const safeMin = Number.isFinite(xMin) && xMin > 0 ? xMin : MIN_FREQ;
+    const safeMax = Number.isFinite(xMax) && xMax > safeMin ? xMax : Math.max(MAX_FREQ, safeMin * 2);
+    const decadesSpan = Math.log10(safeMax) - Math.log10(safeMin);
+    const majorMultipliers = decadesSpan > 4.2 ? new Set([1, 2, 5]) : new Set([1, 2, 3, 5]);
+
+    const startDec = Math.floor(Math.log10(safeMin));
+    const endDec = Math.ceil(Math.log10(safeMax));
+    const ticks = [];
+
+    for (let d = startDec; d <= endDec; d++) {
+        const base = Math.pow(10, d);
+        for (let m = 1; m <= 9; m++) {
+            const raw = base * m;
+            const freq = Number(raw.toPrecision(10));
+            if (freq < safeMin * (1 - 1e-9) || freq > safeMax * (1 + 1e-9)) continue;
+            ticks.push({
+                freq,
+                isDecade: m === 1,
+                isMajor: majorMultipliers.has(m)
+            });
+        }
+    }
+    return ticks;
+}
 
 function svgEl(tag, attrs = {}) {
     const el = document.createElementNS(SVG_NS, tag);
@@ -30,7 +71,10 @@ function svgEl(tag, attrs = {}) {
 function formatFreq(f) {
     if (f >= 1000) {
         const k = f / 1000;
-        return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`;
+        return Math.abs(k - Math.round(k)) < 1e-6 ? `${Math.round(k)}k` : `${Number(k.toFixed(1))}k`;
+    }
+    if (f < 10 && Math.abs(f - Math.round(f)) > 1e-6) {
+        return `${Number(f.toFixed(1))}`;
     }
     return `${Math.round(f)}`;
 }
@@ -118,8 +162,10 @@ export class FrequencyGraph {
 
         this.svg.addEventListener('pointermove', (e) => {
             const rect = this.svg.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
+            const scaleX = rect.width > 0 ? this.width / rect.width : 1;
+            const scaleY = rect.height > 0 ? this.height / rect.height : 1;
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
 
             if (this.dragging) {
                 const plotH = this._plotHeight();
@@ -155,8 +201,10 @@ export class FrequencyGraph {
         this.svg.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
             const rect = this.svg.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
+            const scaleX = rect.width > 0 ? this.width / rect.width : 1;
+            const scaleY = rect.height > 0 ? this.height / rect.height : 1;
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
             if (!this._isInsidePlot(x, y)) return;
 
             this.dragging = true;
@@ -192,8 +240,26 @@ export class FrequencyGraph {
         const parent = this.svg.parentElement;
         if (!parent) return;
         const rect = parent.getBoundingClientRect();
-        this.width = Math.max(200, Math.floor(rect.width));
-        this.height = Math.max(180, Math.floor(rect.height));
+        const fixed = Boolean(this.state.settings.fixedAspectRatio);
+        const { width, height } = computeFittedSize(
+            rect.width,
+            rect.height,
+            fixed,
+            this.state.settings.aspectRatio
+        );
+        this.width = width;
+        this.height = height;
+
+        if (fixed) {
+            this.svg.style.width = `${width}px`;
+            this.svg.style.height = `${height}px`;
+            this.svg.classList.add('fixed-aspect');
+        } else {
+            this.svg.style.width = '100%';
+            this.svg.style.height = '100%';
+            this.svg.classList.remove('fixed-aspect');
+        }
+
         const compact = this.width < 520;
         this.padding = compact
             ? { top: 14, right: 12, bottom: 38, left: 44 }
@@ -220,15 +286,30 @@ export class FrequencyGraph {
             y >= this._plotTop() && y <= this._plotBottom();
     }
 
+    getXBounds() {
+        const xMin = Number(this.state.settings.xMinFreq);
+        const xMax = Number(this.state.settings.xMaxFreq);
+        const safeMin = Number.isFinite(xMin) && xMin > 0 ? xMin : MIN_FREQ;
+        const safeMax = Number.isFinite(xMax) && xMax > safeMin ? xMax : Math.max(MAX_FREQ, safeMin * 2);
+        return {
+            xMin: safeMin,
+            xMax: safeMax,
+            logMin: Math.log10(safeMin),
+            logMax: Math.log10(safeMax)
+        };
+    }
+
     freqToX(freq) {
-        const clamped = Math.max(MIN_FREQ, Math.min(MAX_FREQ, freq));
-        const t = (Math.log10(clamped) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+        const { logMin, logMax } = this.getXBounds();
+        const safeFreq = Math.max(1e-6, freq);
+        const t = (Math.log10(safeFreq) - logMin) / (logMax - logMin);
         return this._plotLeft() + t * this._plotWidth();
     }
 
     xToFreq(x) {
+        const { logMin, logMax } = this.getXBounds();
         const t = Math.max(0, Math.min(1, (x - this._plotLeft()) / this._plotWidth()));
-        return Math.pow(10, LOG_MIN + t * (LOG_MAX - LOG_MIN));
+        return Math.pow(10, logMin + t * (logMax - logMin));
     }
 
     getYBounds() {
@@ -259,12 +340,13 @@ export class FrequencyGraph {
 
     autoCenterY() {
         this.recompute();
+        const { xMin, xMax } = this.getXBounds();
         let sum = 0;
         let count = 0;
         for (const { item, points } of this.evaluated) {
             if (!item.visible || points.length === 0) continue;
             for (const p of points) {
-                if (p.freq >= MIN_FREQ && p.freq <= MAX_FREQ && Number.isFinite(p.db)) {
+                if (p.freq >= xMin && p.freq <= xMax && Number.isFinite(p.db)) {
                     sum += p.db;
                     count++;
                 }
@@ -388,11 +470,11 @@ export class FrequencyGraph {
         }
 
         // X logarithmic grid lines + labels
+        const { xMin, xMax } = this.getXBounds();
+        const xTicks = generateLogXTicks(xMin, xMax);
         let lastLabelRight = -Infinity;
-        for (const freq of X_ALL_TICKS) {
+        for (const { freq, isMajor, isDecade } of xTicks) {
             const x = Math.round(this.freqToX(freq)) + 0.5;
-            const isMajor = X_MAJOR_LABELS.has(freq);
-            const isDecade = X_DECADE_TICKS.has(freq);
 
             if (!isMajor) {
                 minorPath.push(`M${x} ${pTop}V${pBottom}`);

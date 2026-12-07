@@ -395,8 +395,8 @@ export function computeNormalizationOffset(points, mode, options = {}) {
     }
 
     if (mode === 'average') {
-        const minF = Math.max(MIN_FREQ, Number.isFinite(options.avgMinFreq) ? options.avgMinFreq : 300);
-        const maxF = Math.min(MAX_FREQ, Number.isFinite(options.avgMaxFreq) ? options.avgMaxFreq : 3000);
+        const minF = Math.max(1, Number.isFinite(options.avgMinFreq) && options.avgMinFreq > 0 ? options.avgMinFreq : 300);
+        const maxF = Math.min(200000, Number.isFinite(options.avgMaxFreq) && options.avgMaxFreq > 0 ? options.avgMaxFreq : 3000);
         const lo = Math.min(minF, maxF);
         const hi = Math.max(minF, maxF);
 

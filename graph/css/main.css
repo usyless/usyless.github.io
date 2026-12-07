@@ -339,6 +339,9 @@ input[type="checkbox"] {
     height: 100%;
     border-radius: var(--radius);
     overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 #graphSvg {
@@ -347,6 +350,11 @@ input[type="checkbox"] {
     height: 100%;
     cursor: crosshair;
     touch-action: none;
+    flex-shrink: 0;
+}
+
+#graphSvg.fixed-aspect {
+    border-radius: var(--radius);
 }
 
 #graphSvg text {
@@ -552,7 +560,7 @@ input[type="checkbox"] {
     display: flex;
     flex-direction: column;
     row-gap: var(--spacing);
-    min-width: 660px;
+    min-width: 840px;
 }
 
 .emptyTrayMessage {
@@ -563,7 +571,7 @@ input[type="checkbox"] {
 
 .curveRow {
     display: grid;
-    grid-template-columns: 30px 30px minmax(140px, 1.4fr) auto 105px 105px minmax(140px, 1fr) 30px;
+    grid-template-columns: 30px 30px minmax(140px, 1fr) auto 105px 105px 180px 30px;
     align-items: center;
     column-gap: var(--spacing-larger);
     background-color: var(--primary);
@@ -576,6 +584,7 @@ input[type="checkbox"] {
 .rowActionsCell {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
 }
 
@@ -781,6 +790,7 @@ input[type="checkbox"] {
     display: flex;
     align-items: center;
     gap: 4px;
+    min-width: 0;
 }
 
 .rowControl label {
@@ -1020,8 +1030,8 @@ input[type="checkbox"] {
         min-width: 0;
     }
 
-    .curveRow .rowControl:nth-of-type(3) {
-        flex: 1.5 1 125px;
+    .curveRow .rowControl-comp {
+        flex: 1.6 1 125px;
     }
 
     .emptyTrayMessage {

@@ -9,6 +9,8 @@ const STORAGE_KEY = 'usygraph_settings_v1';
 export const DEFAULT_SETTINGS = {
     yRange: 50,
     yCenter: 0,
+    xMinFreq: 20,
+    xMaxFreq: 20000,
     smoothing: 1 / 12,
     smoothTargets: false,
     normMode: 'freq',
@@ -19,7 +21,9 @@ export const DEFAULT_SETTINGS = {
     globalTilt: 0,
     tiltPivotFreq: 1000,
     showLegend: true,
-    showPrefCenter: true
+    showPrefCenter: true,
+    fixedAspectRatio: true,
+    aspectRatio: '16:9'
 };
 
 let idCounter = 1;

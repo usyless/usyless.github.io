@@ -122,6 +122,10 @@ const yRangePresets = document.getElementById('yRangePresets');
 const yCenterInput = document.getElementById('yCenterInput');
 const autoCenterBtn = document.getElementById('autoCenterBtn');
 
+const xMinFreqInput = document.getElementById('xMinFreqInput');
+const xMaxFreqInput = document.getElementById('xMaxFreqInput');
+const xRangePresets = document.getElementById('xRangePresets');
+
 const normModeToggle = document.getElementById('normModeToggle');
 const normFreqGroup = document.getElementById('normFreqGroup');
 const normAvgGroup = document.getElementById('normAvgGroup');
@@ -137,6 +141,9 @@ const globalTiltInput = document.getElementById('globalTiltInput');
 const tiltPivotInput = document.getElementById('tiltPivotInput');
 const globalCompSelect = document.getElementById('globalCompSelect');
 
+const fixedAspectRatioCheck = document.getElementById('fixedAspectRatioCheck');
+const aspectRatioGroup = document.getElementById('aspectRatioGroup');
+const aspectRatioSelect = document.getElementById('aspectRatioSelect');
 const showLegendCheck = document.getElementById('showLegendCheck');
 const showPrefCenterCheck = document.getElementById('showPrefCenterCheck');
 const restoreDefaultBtn = document.getElementById('restoreDefault');
@@ -161,6 +168,14 @@ function syncSidebarFromState() {
 
     for (const btn of yRangePresets.querySelectorAll('button[data-range]')) {
         if (Number(btn.dataset.range) === Number(s.yRange)) btn.setAttribute('active', '');
+        else btn.removeAttribute('active');
+    }
+
+    if (document.activeElement !== xMinFreqInput) xMinFreqInput.value = s.xMinFreq;
+    if (document.activeElement !== xMaxFreqInput) xMaxFreqInput.value = s.xMaxFreq;
+    for (const btn of xRangePresets.querySelectorAll('button[data-min][data-max]')) {
+        const match = Number(btn.dataset.min) === Number(s.xMinFreq) && Number(btn.dataset.max) === Number(s.xMaxFreq);
+        if (match) btn.setAttribute('active', '');
         else btn.removeAttribute('active');
     }
 
@@ -194,6 +209,9 @@ function syncSidebarFromState() {
     if (document.activeElement !== globalTiltInput) globalTiltInput.value = s.globalTilt;
     if (document.activeElement !== tiltPivotInput) tiltPivotInput.value = s.tiltPivotFreq;
 
+    fixedAspectRatioCheck.checked = Boolean(s.fixedAspectRatio);
+    aspectRatioGroup.classList.toggle('hidden', !s.fixedAspectRatio);
+    aspectRatioSelect.value = s.aspectRatio || '16:9';
     showLegendCheck.checked = Boolean(s.showLegend);
     showPrefCenterCheck.checked = Boolean(s.showPrefCenter);
 }
@@ -495,7 +513,7 @@ function renderCurveList() {
 
         // 5. Individual dB Offset
         const offsetWrap = document.createElement('div');
-        offsetWrap.className = 'rowControl';
+        offsetWrap.className = 'rowControl rowControl-db';
         const offsetLbl = document.createElement('label');
         offsetLbl.textContent = 'dB';
         offsetLbl.title = 'Individual vertical dB offset';
@@ -512,7 +530,7 @@ function renderCurveList() {
 
         // 6. Individual Tilt (dB/oct)
         const tiltWrap = document.createElement('div');
-        tiltWrap.className = 'rowControl';
+        tiltWrap.className = 'rowControl rowControl-tilt';
         const tiltLbl = document.createElement('label');
         tiltLbl.textContent = 'Tilt';
         tiltLbl.title = 'Tilt in dB/octave (e.g. -1)';
@@ -529,7 +547,7 @@ function renderCurveList() {
 
         // 7. Compensation Target Selector
         const compWrap = document.createElement('div');
-        compWrap.className = 'rowControl';
+        compWrap.className = 'rowControl rowControl-comp';
         const compLbl = document.createElement('label');
         compLbl.textContent = 'Comp';
         compLbl.title = 'Compensate this curve against a target or another FR';
@@ -732,6 +750,29 @@ autoCenterBtn.addEventListener('click', () => {
     graph.autoCenterY();
 });
 
+xMinFreqInput.addEventListener('input', () => {
+    const val = parseFloat(xMinFreqInput.value);
+    if (Number.isFinite(val) && val >= 0.1 && val < state.settings.xMaxFreq) {
+        state.updateSettings({ xMinFreq: val });
+    }
+});
+
+xMaxFreqInput.addEventListener('input', () => {
+    const val = parseFloat(xMaxFreqInput.value);
+    if (Number.isFinite(val) && val > state.settings.xMinFreq && val <= 1000000) {
+        state.updateSettings({ xMaxFreq: val });
+    }
+});
+
+xRangePresets.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-min][data-max]');
+    if (!btn) return;
+    state.updateSettings({
+        xMinFreq: Number(btn.dataset.min),
+        xMaxFreq: Number(btn.dataset.max)
+    });
+});
+
 normModeToggle.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-mode]');
     if (!btn) return;
@@ -740,21 +781,21 @@ normModeToggle.addEventListener('click', (e) => {
 
 normFreqInput.addEventListener('input', () => {
     const val = parseFloat(normFreqInput.value);
-    if (Number.isFinite(val) && val >= 20 && val <= 20000) {
+    if (Number.isFinite(val) && val >= 1 && val <= 200000) {
         state.updateSettings({ normFreq: val });
     }
 });
 
 normAvgMinInput.addEventListener('input', () => {
     const val = parseFloat(normAvgMinInput.value);
-    if (Number.isFinite(val) && val >= 20 && val <= 20000) {
+    if (Number.isFinite(val) && val >= 1 && val <= 200000) {
         state.updateSettings({ normAvgMin: val });
     }
 });
 
 normAvgMaxInput.addEventListener('input', () => {
     const val = parseFloat(normAvgMaxInput.value);
-    if (Number.isFinite(val) && val >= 20 && val <= 20000) {
+    if (Number.isFinite(val) && val >= 1 && val <= 200000) {
         state.updateSettings({ normAvgMax: val });
     }
 });
@@ -781,7 +822,7 @@ globalTiltInput.addEventListener('input', () => {
 
 tiltPivotInput.addEventListener('input', () => {
     const val = parseFloat(tiltPivotInput.value);
-    if (Number.isFinite(val) && val >= 20 && val <= 20000) {
+    if (Number.isFinite(val) && val >= 1 && val <= 200000) {
         state.updateSettings({ tiltPivotFreq: val });
     }
 });
@@ -795,6 +836,14 @@ globalCompSelect.addEventListener('change', () => {
         const sel = row.querySelector('select');
         if (item && sel) sel.value = item.compensationId || '';
     }
+});
+
+fixedAspectRatioCheck.addEventListener('change', () => {
+    state.updateSettings({ fixedAspectRatio: fixedAspectRatioCheck.checked });
+});
+
+aspectRatioSelect.addEventListener('change', () => {
+    state.updateSettings({ aspectRatio: aspectRatioSelect.value });
 });
 
 showLegendCheck.addEventListener('change', () => {
@@ -865,6 +914,7 @@ state.subscribe((reason) => {
     }
     if (reason === 'settings') {
         syncSidebarFromState();
+        graph.resize();
     }
     graph.render();
 });
