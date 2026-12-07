@@ -609,6 +609,12 @@ input[type="checkbox"] {
     border: 1px solid #56d4c8;
 }
 
+.kindBadge.badge-ir {
+    background-color: rgba(255, 184, 108, 0.16);
+    color: #ffb86c;
+    border: 1px solid #ffb86c;
+}
+
 /* Right-hand PEQ Drawer */
 #peqSidebar {
     background-color: var(--secondary);

@@ -359,41 +359,86 @@ export function renderIRWaveformSVG(svg, ir, sampleRate, gateState, onGateChange
 
     // Draggable handles for Start & End gate
     if (typeof onGateChange === 'function') {
+        const clientXToSvgX = (clientX) => {
+            const ctm = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+            if (ctm && ctm.a !== 0) {
+                return (clientX - ctm.e) / ctm.a;
+            }
+            const rect = svg.getBoundingClientRect();
+            return rect.width > 0 ? ((clientX - rect.left) / rect.width) * width : pad.left;
+        };
+
         const makeHandle = (x, color, role, label) => {
-            const g = svgEl('g', { style: 'cursor: ew-resize;' });
+            const g = svgEl('g', { style: 'cursor: ew-resize; touch-action: none;' });
+            // Full-height invisible hit target along the gate line for easy grabbing
+            g.appendChild(svgEl('rect', {
+                x: x - 7, y: pad.top, width: 14, height: plotH, fill: 'transparent'
+            }));
             g.appendChild(svgEl('rect', {
                 x: x - 6, y: pad.top, width: 12, height: 18, rx: 3, fill: color
             }));
             const txt = svgEl('text', {
                 x, y: pad.top + 12,
-                fill: '#111', 'font-size': 9, 'font-weight': 700, 'text-anchor': 'middle'
+                fill: '#111', 'font-size': 9, 'font-weight': 700, 'text-anchor': 'middle',
+                'pointer-events': 'none'
             });
             txt.textContent = label;
             g.appendChild(txt);
 
             g.addEventListener('pointerdown', (e) => {
                 e.preventDefault();
-                g.setPointerCapture(e.pointerId);
-                const onMove = (ev) => {
-                    const rect = svg.getBoundingClientRect();
-                    const sx = ((ev.clientX - rect.left) / rect.width) * width;
-                    const ms = Math.max(viewStartMs, Math.min(viewEndMs, xToMs(sx)));
+                e.stopPropagation();
+
+                if (typeof svg._irDragCleanup === 'function') {
+                    svg._irDragCleanup();
+                }
+
+                const pointerId = e.pointerId;
+                const dragViewStart = viewStartMs;
+                const dragViewEnd = viewEndMs;
+                const dragSpan = Math.max(1, dragViewEnd - dragViewStart);
+                const dragXToMs = (sx) => dragViewStart + ((sx - pad.left) / plotW) * dragSpan;
+                let curStart = startMs;
+                let curEnd = endMs;
+
+                const prevCursor = document.body.style.cursor;
+                document.body.style.cursor = 'ew-resize';
+
+                const updateFromEvent = (ev, dragging) => {
+                    const sx = clientXToSvgX(ev.clientX);
+                    const ms = Math.max(dragViewStart, Math.min(dragViewEnd, dragXToMs(sx)));
                     if (role === 'start') {
-                        const clamped = Math.min(endMs - 0.5, ms);
-                        onGateChange({ startMs: Number(clamped.toFixed(2)), endMs });
+                        const clamped = Math.min(curEnd - 0.5, ms);
+                        curStart = Number(clamped.toFixed(2));
                     } else {
-                        const clamped = Math.max(startMs + 0.5, ms);
-                        onGateChange({ startMs, endMs: Number(clamped.toFixed(2)) });
+                        const clamped = Math.max(curStart + 0.5, ms);
+                        curEnd = Number(clamped.toFixed(2));
                     }
+                    onGateChange({ startMs: curStart, endMs: curEnd, dragging });
                 };
-                const onUp = () => {
-                    g.removeEventListener('pointermove', onMove);
-                    g.removeEventListener('pointerup', onUp);
-                    g.removeEventListener('pointercancel', onUp);
+
+                const onMove = (ev) => {
+                    if (ev.pointerId !== pointerId) return;
+                    ev.preventDefault();
+                    updateFromEvent(ev, true);
                 };
-                g.addEventListener('pointermove', onMove);
-                g.addEventListener('pointerup', onUp);
-                g.addEventListener('pointercancel', onUp);
+                const onUp = (ev) => {
+                    if (ev.pointerId !== pointerId) return;
+                    cleanup();
+                    onGateChange({ startMs: curStart, endMs: curEnd, dragging: false });
+                };
+                const cleanup = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    window.removeEventListener('pointercancel', onUp);
+                    document.body.style.cursor = prevCursor;
+                    svg._irDragCleanup = null;
+                };
+
+                svg._irDragCleanup = cleanup;
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
             });
             return g;
         };

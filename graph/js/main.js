@@ -9,7 +9,7 @@ import { initUpdater } from './updater.js';
 import { initPEQPanel } from './peq-ui.js';
 import { openMathToolsModal } from './math-ui.js';
 import { openExportCurveModal } from './export-ui.js';
-import { openMeasureModal, importImpulseResponseFile } from './measure-ui.js';
+import { openMeasureModal, importImpulseResponseFile, openIRGatingModalForItem } from './measure-ui.js';
 import { createPopup } from './popups.js';
 import {
     loadSavedLibrary,
@@ -420,19 +420,38 @@ function renderCurveList() {
         renameBtn.title = 'Rename curve';
         renameBtn.addEventListener('click', startInlineRename);
 
+        nameCell.appendChild(badge);
+        if (item.irData?.channels?.length) {
+            const irBadge = document.createElement('span');
+            irBadge.className = 'kindBadge badge-ir';
+            irBadge.textContent = 'IR';
+            irBadge.title = `Retains impulse response (${item.irData.sampleRate} Hz, gate ${item.irData.startMs.toFixed(1)} to ${item.irData.endMs.toFixed(1)} ms)`;
+            nameCell.appendChild(irBadge);
+        }
         if (item.isPEQ) {
             const peqBadge = document.createElement('span');
             peqBadge.className = 'kindBadge badge-peq';
             peqBadge.textContent = 'PEQ';
             peqBadge.title = `Remembers ${item.peqFilters?.length || 0} PEQ band(s)`;
-            nameCell.append(badge, peqBadge, nameSpan, renameBtn);
-        } else {
-            nameCell.append(badge, nameSpan, renameBtn);
+            nameCell.appendChild(peqBadge);
         }
+        nameCell.append(nameSpan, renameBtn);
 
-        // 4. Row action buttons (EQ, Export, Save, Split/Group L/R)
+        // 4. Row action buttons (Gate IR, EQ, Export, Save, Split/Group L/R)
         const actionCell = document.createElement('div');
         actionCell.className = 'rowActionsCell';
+
+        if (item.irData?.channels?.length) {
+            const gateBtn = document.createElement('button');
+            gateBtn.type = 'button';
+            gateBtn.className = 'standardButton splitBtn';
+            gateBtn.textContent = 'Gate IR';
+            gateBtn.title = 'Edit impulse response gate window & export IR';
+            gateBtn.addEventListener('click', () => {
+                openIRGatingModalForItem(state, item.id);
+            });
+            actionCell.appendChild(gateBtn);
+        }
 
         const eqBtn = document.createElement('button');
         eqBtn.type = 'button';

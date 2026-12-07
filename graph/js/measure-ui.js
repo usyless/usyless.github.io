@@ -37,7 +37,7 @@ function downloadBlob(blob, filename) {
 /**
  * Helper to build a remembered Microphone Calibration selector row.
  */
-function createMicCalControl(onChange) {
+function createMicCalControl(onChange, initial = null) {
     const wrap = document.createElement('div');
     wrap.className = 'micCalBox';
 
@@ -46,7 +46,7 @@ function createMicCalControl(onChange) {
 
     const applyChk = document.createElement('input');
     applyChk.type = 'checkbox';
-    applyChk.checked = true;
+    applyChk.checked = initial && typeof initial.applyMicCal === 'boolean' ? initial.applyMicCal : true;
     applyChk.title = 'Apply selected microphone calibration profile';
 
     const lbl = document.createElement('label');
@@ -74,9 +74,13 @@ function createMicCalControl(onChange) {
     delBtn.textContent = '✕';
     delBtn.title = 'Delete selected calibration profile';
 
+    let initialApplied = false;
     function refreshList() {
         const profiles = loadMicCalibrations();
-        const savedId = getSelectedMicCalId();
+        const savedId = !initialApplied && initial && typeof initial.micCalId === 'string'
+            ? initial.micCalId
+            : getSelectedMicCalId();
+        initialApplied = true;
         sel.innerHTML = '';
 
         const noneOpt = document.createElement('option');
@@ -104,6 +108,13 @@ function createMicCalControl(onChange) {
         const profiles = loadMicCalibrations();
         const found = profiles.find(p => p.id === sel.value);
         return found ? found.points : null;
+    }
+
+    function getState() {
+        return {
+            micCalId: sel.value || '',
+            applyMicCal: Boolean(applyChk.checked)
+        };
     }
 
     sel.addEventListener('change', () => {
@@ -154,6 +165,7 @@ function createMicCalControl(onChange) {
     return {
         element: wrap,
         getActivePoints,
+        getState,
         refreshList
     };
 }
@@ -210,15 +222,48 @@ export async function importImpulseResponseFile(state, file) {
 }
 
 /**
+ * Opens the IR Gating modal for an existing measurement item that retained its impulse response.
+ * @param {import('./state.js').GraphState} state
+ * @param {string} itemId
+ */
+export function openIRGatingModalForItem(state, itemId) {
+    const item = state.getItem(itemId);
+    if (!item?.irData?.channels?.length) return;
+    openIRGatingModal(state, {
+        ...item.irData,
+        itemId: item.id,
+        name: item.name
+    });
+}
+
+/**
  * Opens the interactive Impulse Response Gating & FR Preview modal (all graphs as SVG).
- * Used both after a Sine Sweep measurement and when importing an IR file.
+ * Used after a Sine Sweep measurement, when importing an IR file, or when re-editing
+ * the gate of an existing IR-backed measurement.
  *
  * @param {import('./state.js').GraphState} state
- * @param {{ name: string, sampleRate: number, channels: Float32Array[], overlay?: boolean }} irInfo
+ * @param {{
+ *   itemId?: string,
+ *   name: string,
+ *   sampleRate: number,
+ *   channels: Float32Array[],
+ *   activeChannelIdx?: number,
+ *   startMs?: number,
+ *   endMs?: number,
+ *   taperMs?: number,
+ *   ppo?: number,
+ *   viewMode?: string,
+ *   minFreq?: number,
+ *   maxFreq?: number,
+ *   micCalId?: string,
+ *   applyMicCal?: boolean,
+ *   overlay?: boolean
+ * }} irInfo
  */
 export function openIRGatingModal(state, irInfo) {
     const { sampleRate, channels } = irInfo;
-    let activeChannelIdx = 0;
+    const isEditingExisting = Boolean(irInfo.itemId && state.getItem(irInfo.itemId));
+    let activeChannelIdx = Math.max(0, Math.min(channels.length - 1, Number(irInfo.activeChannelIdx) || 0));
 
     const getIR = () => channels[activeChannelIdx] || channels[0];
     let peakInfo = findIRPeak(getIR());
@@ -226,10 +271,15 @@ export function openIRGatingModal(state, irInfo) {
     const maxBeforeMs = -(peakInfo.peakIndex / sampleRate) * 1000;
     const maxAfterMs = ((getIR().length - 1 - peakInfo.peakIndex) / sampleRate) * 1000;
 
-    let startMs = Math.max(maxBeforeMs, -5);
-    let endMs = Math.min(maxAfterMs, Math.max(10, Math.min(150, maxAfterMs)));
-    let taperMs = 1;
+    let startMs = Number.isFinite(irInfo.startMs)
+        ? Math.max(maxBeforeMs, irInfo.startMs)
+        : Math.max(maxBeforeMs, -5);
+    let endMs = Number.isFinite(irInfo.endMs)
+        ? Math.min(maxAfterMs, Math.max(startMs + 0.5, irInfo.endMs))
+        : Math.min(maxAfterMs, Math.max(10, Math.min(150, maxAfterMs)));
+    let taperMs = Number.isFinite(irInfo.taperMs) && irInfo.taperMs >= 0 ? irInfo.taperMs : 1;
     let viewSpanMs = Math.max(30, Math.min(250, (endMs - startMs) * 1.4));
+    let lockedViewBounds = null;
 
     const root = document.createElement('div');
     root.className = 'toolModal toolModalWide';
@@ -237,7 +287,9 @@ export function openIRGatingModal(state, irInfo) {
     const header = document.createElement('div');
     header.className = 'toolModalHeader';
     const title = document.createElement('h3');
-    title.textContent = 'Impulse Response Gating & FR Preview';
+    title.textContent = isEditingExisting
+        ? 'Edit Impulse Response Gate'
+        : 'Impulse Response Gating & FR Preview';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'standardButton iconBtn';
@@ -286,9 +338,15 @@ export function openIRGatingModal(state, irInfo) {
         <option value="400">Zoom: 400 ms</option>
         <option value="full">Full IR</option>
     `;
+    if (irInfo.viewMode && ['20', '50', '150', '400', 'full'].includes(String(irInfo.viewMode))) {
+        viewSelect.value = String(irInfo.viewMode);
+    }
 
     const ppoSelect = document.createElement('select');
     ppoSelect.innerHTML = '<option value="24">24 PPO</option><option value="48" selected>48 PPO</option><option value="96">96 PPO</option>';
+    if (irInfo.ppo && ['24', '48', '96'].includes(String(irInfo.ppo))) {
+        ppoSelect.value = String(irInfo.ppo);
+    }
 
     controlsGrid.append(
         makeField('Start Gate (ms from peak)', startInput),
@@ -306,15 +364,20 @@ export function openIRGatingModal(state, irInfo) {
             o.textContent = idx === 0 ? 'Channel 1 (L)' : idx === 1 ? 'Channel 2 (R)' : `Channel ${idx + 1}`;
             chSel.appendChild(o);
         });
+        chSel.value = String(activeChannelIdx);
         chSel.addEventListener('change', () => {
             activeChannelIdx = Number(chSel.value) || 0;
             peakInfo = findIRPeak(getIR());
+            lockedViewBounds = null;
             updateAll();
         });
         controlsGrid.appendChild(makeField('IR Channel', chSel));
     }
 
-    const micCal = createMicCalControl(() => updateAll());
+    const micCal = createMicCalControl(
+        () => updateAll(),
+        isEditingExisting ? { micCalId: irInfo.micCalId, applyMicCal: irInfo.applyMicCal } : null
+    );
 
     // SVG 1: Interactive IR Waveform with draggable gates
     const waveLabel = document.createElement('div');
@@ -352,7 +415,7 @@ export function openIRGatingModal(state, irInfo) {
     const addFrBtn = document.createElement('button');
     addFrBtn.type = 'button';
     addFrBtn.className = 'standardButton primaryActionBtn';
-    addFrBtn.textContent = 'Add FR to Graph';
+    addFrBtn.textContent = isEditingExisting ? 'Update FR' : 'Add FR to Graph';
     outRow.append(nameInput, exportRawBtn, exportGatedBtn, addFrBtn);
 
     body.append(controlsGrid, micCal.element, waveLabel, irWaveSvg, frLabel, irFrSvg, infoHint, outRow);
@@ -362,6 +425,7 @@ export function openIRGatingModal(state, irInfo) {
     let lastFrPoints = [];
 
     function getViewBounds() {
+        if (lockedViewBounds) return lockedViewBounds;
         const ir = getIR();
         const minMs = -(peakInfo.peakIndex / sampleRate) * 1000;
         const maxMs = ((ir.length - 1 - peakInfo.peakIndex) / sampleRate) * 1000;
@@ -377,7 +441,8 @@ export function openIRGatingModal(state, irInfo) {
 
     function updateAll() {
         const ir = getIR();
-        const { viewStartMs, viewEndMs } = getViewBounds();
+        const bounds = getViewBounds();
+        const { viewStartMs, viewEndMs } = bounds;
 
         renderIRWaveformSVG(
             irWaveSvg,
@@ -389,15 +454,16 @@ export function openIRGatingModal(state, irInfo) {
                 endMs = next.endMs;
                 startInput.value = startMs.toFixed(1);
                 endInput.value = endMs.toFixed(1);
+                lockedViewBounds = next.dragging ? bounds : null;
                 updateAll();
             }
         );
 
-        const irMinFreq = Number.isFinite(options.minFreq) && options.minFreq > 0
-            ? options.minFreq
+        const irMinFreq = Number.isFinite(irInfo.minFreq) && irInfo.minFreq > 0
+            ? irInfo.minFreq
             : state.settings.xMinFreq;
-        const irMaxFreq = Number.isFinite(options.maxFreq) && options.maxFreq > irMinFreq
-            ? options.maxFreq
+        const irMaxFreq = Number.isFinite(irInfo.maxFreq) && irInfo.maxFreq > irMinFreq
+            ? irInfo.maxFreq
             : state.settings.xMaxFreq;
 
         lastGated = gateImpulseResponse(ir, sampleRate, startMs, endMs, taperMs, peakInfo.peakIndex);
@@ -459,7 +525,35 @@ export function openIRGatingModal(state, irInfo) {
     addFrBtn.addEventListener('click', () => {
         if (lastFrPoints.length < 2) return;
         const name = nameInput.value.trim() || 'Measured FR';
-        state.addComputedCurve(name, lastFrPoints, 'fr');
+        const micCalState = micCal.getState();
+        const savedIrData = {
+            sampleRate,
+            channels,
+            activeChannelIdx,
+            startMs,
+            endMs,
+            taperMs,
+            ppo: Number(ppoSelect.value) || 48,
+            viewMode: viewSelect.value,
+            minFreq: irInfo.minFreq,
+            maxFreq: irInfo.maxFreq,
+            micCalId: micCalState.micCalId,
+            applyMicCal: micCalState.applyMicCal
+        };
+        if (isEditingExisting) {
+            const existing = state.getItem(irInfo.itemId);
+            if (existing) {
+                const nameChanged = name !== existing.name;
+                state.updateItem(existing.id, {
+                    name,
+                    points: lastFrPoints,
+                    irData: savedIrData
+                });
+                if (nameChanged) state.notify('items');
+            }
+        } else {
+            state.addComputedCurve(name, lastFrPoints, 'fr', { irData: savedIrData });
+        }
         clearPopups();
     });
 
@@ -469,7 +563,12 @@ export function openIRGatingModal(state, irInfo) {
     createPopup(root, {
         buttons: emptyButtons,
         classes: ['toolPopup'],
-        overlay: Boolean(irInfo.overlay)
+        overlay: Boolean(irInfo.overlay),
+        onclose: () => {
+            if (typeof irWaveSvg._irDragCleanup === 'function') {
+                irWaveSvg._irDragCleanup();
+            }
+        }
     });
 
     updateAll();
@@ -1165,7 +1264,23 @@ export function openMeasureModal(state) {
                 peakOffset: gated.gatedPeakIndex,
                 calibrationPoints: micCal.getActivePoints()
             });
-            state.addComputedCurve(name, fr, 'fr');
+            const micCalState = micCal.getState();
+            state.addComputedCurve(name, fr, 'fr', {
+                irData: {
+                    sampleRate: lastSweepSampleRate,
+                    channels: [lastSweepIR],
+                    activeChannelIdx: 0,
+                    startMs: -5,
+                    endMs: 100,
+                    taperMs: 1,
+                    ppo: 48,
+                    viewMode: '150',
+                    minFreq: lastSweepRange.minFreq,
+                    maxFreq: lastSweepRange.maxFreq,
+                    micCalId: micCalState.micCalId,
+                    applyMicCal: micCalState.applyMicCal
+                }
+            });
             clearPopups();
         }
     });
