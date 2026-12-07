@@ -128,6 +128,10 @@ export class FrequencyGraph {
 
         this.bgLayer = svgEl('g', { class: 'graph-bg' });
         this.gridLayer = svgEl('g', { class: 'graph-grid' });
+        this.watermarkLayer = svgEl('g', {
+            class: 'graph-watermark',
+            'clip-path': 'url(#usygraph-plot-clip)'
+        });
         this.curvesLayer = svgEl('g', {
             class: 'graph-curves',
             'clip-path': 'url(#usygraph-plot-clip)'
@@ -145,6 +149,7 @@ export class FrequencyGraph {
         this.svg.append(
             this.bgLayer,
             this.gridLayer,
+            this.watermarkLayer,
             this.curvesLayer,
             this.borderLayer,
             this.emptyLayer,
@@ -380,8 +385,9 @@ export class FrequencyGraph {
             })
         );
 
-        // Grid
+        // Grid & Watermark (drawn behind curves so it never obscures data)
         this._renderGrid(pLeft, pRight, pTop, pBottom);
+        this._renderWatermark(pLeft, pBottom);
 
         // Curves
         this.prefLayer.innerHTML = '';
@@ -527,6 +533,77 @@ export class FrequencyGraph {
         yTitle.textContent = 'SPL (dB)';
 
         this.gridLayer.append(xTitle, yTitle);
+    }
+
+    _renderWatermark(pLeft, pBottom) {
+        this.watermarkLayer.innerHTML = '';
+
+        const compact = this.width < 520;
+        const iconSize = compact ? 13 : 16;
+        const padX = compact ? 8 : 10;
+        const padY = compact ? 7 : 9;
+        const x = pLeft + padX;
+        const y = pBottom - padY - iconSize;
+        const scale = iconSize / 13;
+
+        const g = svgEl('g', {
+            class: 'svg-watermark',
+            transform: `translate(${x}, ${y})`
+        });
+
+        const iconG = svgEl('g', {
+            transform: `scale(${scale.toFixed(4)})`
+        });
+        iconG.append(
+            svgEl('path', {
+                d: 'M0 3 0 10Q0 13 3 13L10 13Q13 13 13 10L13 3Q13 0 10 0L3 0Q0 0 0 3',
+                fill: 'currentColor',
+                'fill-opacity': '0.18'
+            }),
+            svgEl('path', {
+                d: 'M0 3 0 10Q0 13 3 13L10 13C13 13 13 11 10 11L4 11C2 11 2 11 2 9L2 3C2 0 0 0 0 3',
+                fill: 'currentColor',
+                'fill-opacity': '0.9'
+            }),
+            svgEl('path', {
+                d: 'M2.6 8.2C3.8 7.6 4.4 5.2 5.6 4.1 6.7 3.1 7.6 4.3 8.6 6.2 9.5 7.9 10.6 7.8 11.7 5.2',
+                fill: 'none',
+                stroke: 'currentColor',
+                'stroke-opacity': '0.45',
+                'stroke-width': '0.7',
+                'stroke-linecap': 'round',
+                'stroke-dasharray': '1.1 0.9'
+            }),
+            svgEl('path', {
+                d: 'M2.6 7.4C3.7 6.8 4.4 3.8 5.8 3.2 7.1 2.7 7.8 5.4 9.0 6.8 10.1 8.1 11.0 6.6 11.8 4.6',
+                fill: 'none',
+                stroke: 'currentColor',
+                'stroke-opacity': '0.95',
+                'stroke-width': '1.05',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round'
+            }),
+            svgEl('path', {
+                d: 'M2.6 8.9C3.9 8.6 4.7 6.2 6.0 5.0 7.3 3.9 8.3 4.8 9.4 5.9 10.4 6.9 11.1 6.0 11.8 5.7',
+                fill: 'none',
+                stroke: 'currentColor',
+                'stroke-opacity': '0.65',
+                'stroke-width': '0.9',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round'
+            })
+        );
+
+        const label = svgEl('text', {
+            x: iconSize + (compact ? 5 : 6),
+            y: iconSize / 2,
+            class: 'svg-watermark-text',
+            ...(compact ? { style: 'font-size: 10.5px;' } : {})
+        });
+        label.textContent = 'UsyGraph';
+
+        g.append(iconG, label);
+        this.watermarkLayer.appendChild(g);
     }
 
     _pointsToPathD(points, key = 'db') {
@@ -815,6 +892,8 @@ export class FrequencyGraph {
             .svg-axis-title { fill: ${get('--text-primary', '#dfdfdf')}; fill-opacity: 0.78; font-size: 11px; font-weight: 700; text-anchor: middle; }
             .svg-floating-box { fill: ${get('--primary', '#121313')}; fill-opacity: 0.88; stroke: ${get('--quaternary', '#3d3e44')}; stroke-width: 1; }
             .svg-legend-text { fill: ${get('--text-primary', '#dfdfdf')}; font-size: 12px; text-anchor: start; dominant-baseline: central; }
+            .svg-watermark { color: ${get('--text-primary', '#dfdfdf')}; opacity: 0.24; }
+            .svg-watermark-text { fill: currentColor; font-size: 12px; font-weight: 700; text-anchor: start; dominant-baseline: central; letter-spacing: 0.02em; }
         `;
         clone.prepend(style);
 

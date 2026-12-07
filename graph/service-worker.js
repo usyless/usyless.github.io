@@ -1,4 +1,4 @@
-const cacheName = 'v12';
+const cacheName = 'v13';
 
 const contentToCache = [
     './favicon.svg',

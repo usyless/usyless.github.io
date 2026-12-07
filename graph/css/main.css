@@ -450,6 +450,21 @@ input[type="checkbox"] {
     dominant-baseline: central;
 }
 
+.svg-watermark {
+    color: var(--text-primary);
+    opacity: 0.24;
+    pointer-events: none;
+}
+
+.svg-watermark-text {
+    fill: currentColor;
+    font-size: 12px;
+    font-weight: 700;
+    text-anchor: start;
+    dominant-baseline: central;
+    letter-spacing: 0.02em;
+}
+
 .svg-crosshair-line {
     stroke: var(--text-primary);
     stroke-opacity: 0.35;
