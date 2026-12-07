@@ -1,0 +1,425 @@
+'use strict';
+
+import { MIN_FREQ, MAX_FREQ } from './dsp.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LOG_MIN = Math.log10(MIN_FREQ);
+const LOG_MAX = Math.log10(MAX_FREQ);
+
+const X_TICKS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+
+function svgEl(tag, attrs = {}) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+    }
+    return el;
+}
+
+function fmtFreq(f) {
+    return f >= 1000 ? `${f / 1000}k` : `${f}`;
+}
+
+/**
+ * Renders a crisp logarithmic-frequency SVG preview graph.
+ *
+ * @param {SVGSVGElement} svg
+ * @param {Array<{ points: Array<{freq: number, db: number}>, color?: string, width?: number, dashed?: boolean, opacity?: number, label?: string }>} curves
+ * @param {{ width?: number, height?: number, yRange?: number|null, yCenter?: number|null, emptyText?: string, highlightFreq?: number|null }} [options]
+ */
+export function renderFRPreviewSVG(svg, curves = [], options = {}) {
+    if (!svg) return;
+    const width = options.width || 540;
+    const height = options.height || 200;
+    const pad = { top: 14, right: 14, bottom: 26, left: 42 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.innerHTML = '';
+
+    const clipId = `fr-prev-clip-${Math.random().toString(36).slice(2, 8)}`;
+    const defs = svgEl('defs');
+    const cp = svgEl('clipPath', { id: clipId });
+    cp.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH }));
+    defs.appendChild(cp);
+    svg.appendChild(defs);
+
+    // Background
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width, height, class: 'svg-bg-outer', rx: 6 }));
+    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, class: 'svg-bg-plot' }));
+
+    // Determine Y range automatically if not explicitly supplied
+    let minDb = Infinity;
+    let maxDb = -Infinity;
+    for (const c of curves) {
+        if (!c?.points?.length) continue;
+        for (const p of c.points) {
+            if (p.freq < MIN_FREQ || p.freq > MAX_FREQ) continue;
+            if (Number.isFinite(p.db)) {
+                if (p.db < minDb) minDb = p.db;
+                if (p.db > maxDb) maxDb = p.db;
+            }
+        }
+    }
+
+    let yCenter = Number.isFinite(options.yCenter) ? options.yCenter : 0;
+    let yRange = Number.isFinite(options.yRange) && options.yRange > 0 ? options.yRange : 40;
+    if (!Number.isFinite(options.yCenter) && Number.isFinite(minDb) && Number.isFinite(maxDb)) {
+        yCenter = Math.round(((minDb + maxDb) * 0.5) / 5) * 5;
+        const span = Math.max(12, maxDb - minDb + 8);
+        if (!Number.isFinite(options.yRange)) {
+            yRange = Math.max(20, Math.min(120, Math.ceil(span / 10) * 10));
+        }
+    }
+
+    const yMin = yCenter - yRange * 0.5;
+    const yMax = yCenter + yRange * 0.5;
+
+    const freqToX = (f) => {
+        const t = (Math.log10(Math.max(MIN_FREQ, Math.min(MAX_FREQ, f))) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+        return pad.left + t * plotW;
+    };
+    const dbToY = (db) => {
+        const t = (db - yMin) / (yMax - yMin);
+        return pad.top + (1 - t) * plotH;
+    };
+
+    // Grid X
+    const gridG = svgEl('g');
+    for (const f of X_TICKS) {
+        const x = freqToX(f);
+        const isDecade = f === 100 || f === 1000 || f === 10000;
+        gridG.appendChild(svgEl('line', {
+            x1: x, y1: pad.top, x2: x, y2: pad.top + plotH,
+            class: isDecade ? 'svg-grid-major' : 'svg-grid-minor'
+        }));
+        const lbl = svgEl('text', { x, y: pad.top + plotH + 14, class: 'svg-tick-x' });
+        lbl.textContent = fmtFreq(f);
+        gridG.appendChild(lbl);
+    }
+
+    // Grid Y
+    const yStep = yRange <= 24 ? 4 : yRange <= 50 ? 5 : yRange <= 90 ? 10 : 20;
+    const firstY = Math.ceil(yMin / yStep) * yStep;
+    for (let db = firstY; db <= yMax + 1e-6; db += yStep) {
+        const y = dbToY(db);
+        gridG.appendChild(svgEl('line', {
+            x1: pad.left, y1: y, x2: pad.left + plotW, y2: y,
+            class: Math.abs(db) < 1e-6 ? 'svg-grid-strong' : 'svg-grid-minor'
+        }));
+        const lbl = svgEl('text', { x: pad.left - 6, y, class: 'svg-tick-y' });
+        lbl.textContent = `${Math.round(db)}`;
+        gridG.appendChild(lbl);
+    }
+    svg.appendChild(gridG);
+
+    // Optional live sweep frequency cursor
+    if (Number.isFinite(options.highlightFreq) && options.highlightFreq >= MIN_FREQ && options.highlightFreq <= MAX_FREQ) {
+        const hx = freqToX(options.highlightFreq);
+        svg.appendChild(svgEl('line', {
+            x1: hx, y1: pad.top, x2: hx, y2: pad.top + plotH,
+            stroke: 'var(--highlight, #b396e4)',
+            'stroke-width': 1.5,
+            'stroke-dasharray': '3 3',
+            opacity: 0.85
+        }));
+    }
+
+    // Curves
+    const curvesG = svgEl('g', { 'clip-path': `url(#${clipId})` });
+    let drawnAny = false;
+    for (const c of curves) {
+        if (!c?.points || c.points.length < 2) continue;
+        let d = '';
+        for (let i = 0; i < c.points.length; i++) {
+            const p = c.points[i];
+            if (!Number.isFinite(p.freq) || !Number.isFinite(p.db) || p.freq <= 0) continue;
+            const x = freqToX(p.freq).toFixed(2);
+            const y = dbToY(p.db).toFixed(2);
+            d += (d === '' ? `M${x},${y}` : `L${x},${y}`);
+        }
+        if (!d) continue;
+        drawnAny = true;
+        const attrs = {
+            d,
+            fill: 'none',
+            stroke: c.color || 'var(--highlight, #b396e4)',
+            'stroke-width': c.width ?? 2,
+            'stroke-linejoin': 'round',
+            'stroke-linecap': 'round',
+            opacity: c.opacity ?? 1
+        };
+        if (c.dashed) attrs['stroke-dasharray'] = '5 4';
+        curvesG.appendChild(svgEl('path', attrs));
+    }
+    svg.appendChild(curvesG);
+
+    if (!drawnAny && options.emptyText) {
+        const msg = svgEl('text', {
+            x: pad.left + plotW * 0.5,
+            y: pad.top + plotH * 0.5,
+            class: 'svg-empty-sub'
+        });
+        msg.textContent = options.emptyText;
+        svg.appendChild(msg);
+    }
+
+    // Plot border
+    svg.appendChild(svgEl('rect', {
+        x: pad.left, y: pad.top, width: plotW, height: plotH, class: 'svg-plot-border'
+    }));
+}
+
+/**
+ * Renders an interactive SVG Impulse Response waveform with draggable Start Gate and End Gate handles.
+ *
+ * @param {SVGSVGElement} svg
+ * @param {Float32Array} ir
+ * @param {number} sampleRate
+ * @param {{ peakIndex: number, startMs: number, endMs: number, viewStartMs: number, viewEndMs: number, taperMs?: number }} gateState
+ * @param {(next: { startMs: number, endMs: number }) => void} [onGateChange]
+ */
+export function renderIRWaveformSVG(svg, ir, sampleRate, gateState, onGateChange) {
+    if (!svg || !ir || !ir.length || !sampleRate) return;
+    const width = 540;
+    const height = 170;
+    const pad = { top: 14, right: 14, bottom: 26, left: 42 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.innerHTML = '';
+
+    const { peakIndex, startMs, endMs, viewStartMs, viewEndMs, taperMs = 1 } = gateState;
+    const spanMs = Math.max(1, viewEndMs - viewStartMs);
+    const msToX = (ms) => pad.left + ((ms - viewStartMs) / spanMs) * plotW;
+    const xToMs = (x) => viewStartMs + ((x - pad.left) / plotW) * spanMs;
+
+    const clipId = `ir-wave-clip-${Math.random().toString(36).slice(2, 8)}`;
+    const defs = svgEl('defs');
+    const cp = svgEl('clipPath', { id: clipId });
+    cp.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH }));
+    defs.appendChild(cp);
+    svg.appendChild(defs);
+
+    // Background
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width, height, class: 'svg-bg-outer', rx: 6 }));
+    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, class: 'svg-bg-plot' }));
+
+    // Horizontal center line (0 amplitude)
+    const midY = pad.top + plotH * 0.5;
+    svg.appendChild(svgEl('line', {
+        x1: pad.left, y1: midY, x2: pad.left + plotW, y2: midY, class: 'svg-grid-strong'
+    }));
+
+    // Time grid ticks
+    const rawStep = spanMs / 8;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(0.1, rawStep))));
+    const norm = rawStep / pow10;
+    const stepMs = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * pow10;
+    const firstTick = Math.ceil(viewStartMs / stepMs) * stepMs;
+
+    for (let t = firstTick; t <= viewEndMs + 1e-6; t += stepMs) {
+        const x = msToX(t);
+        const isZero = Math.abs(t) < 1e-6;
+        svg.appendChild(svgEl('line', {
+            x1: x, y1: pad.top, x2: x, y2: pad.top + plotH,
+            class: isZero ? 'svg-grid-major' : 'svg-grid-minor'
+        }));
+        const lbl = svgEl('text', { x, y: pad.top + plotH + 14, class: 'svg-tick-x' });
+        lbl.textContent = `${Math.abs(t) < 1e-6 ? '0' : Number(t.toFixed(1))}ms`;
+        svg.appendChild(lbl);
+    }
+
+    // Y labels
+    const topLbl = svgEl('text', { x: pad.left - 6, y: pad.top + 6, class: 'svg-tick-y' });
+    topLbl.textContent = '+1';
+    const zeroLbl = svgEl('text', { x: pad.left - 6, y: midY, class: 'svg-tick-y' });
+    zeroLbl.textContent = '0';
+    const botLbl = svgEl('text', { x: pad.left - 6, y: pad.top + plotH - 4, class: 'svg-tick-y' });
+    botLbl.textContent = '-1';
+    svg.append(topLbl, zeroLbl, botLbl);
+
+    // Downsample waveform min/max per pixel column for crisp SVG rendering
+    const startSample = Math.max(0, Math.floor(peakIndex + (viewStartMs / 1000) * sampleRate));
+    const endSample = Math.min(ir.length - 1, Math.ceil(peakIndex + (viewEndMs / 1000) * sampleRate));
+    let peakVal = 1e-9;
+    for (let i = startSample; i <= endSample; i++) {
+        const a = Math.abs(ir[i]);
+        if (a > peakVal) peakVal = a;
+    }
+
+    const cols = Math.min(plotW, 500);
+    let pathD = '';
+    for (let col = 0; col < cols; col++) {
+        const ms0 = viewStartMs + (col / cols) * spanMs;
+        const ms1 = viewStartMs + ((col + 1) / cols) * spanMs;
+        const s0 = Math.max(0, Math.floor(peakIndex + (ms0 / 1000) * sampleRate));
+        const s1 = Math.min(ir.length - 1, Math.ceil(peakIndex + (ms1 / 1000) * sampleRate));
+        if (s0 > s1 || s0 >= ir.length || s1 < 0) continue;
+
+        let minV = ir[s0];
+        let maxV = ir[s0];
+        for (let s = s0 + 1; s <= s1; s++) {
+            const v = ir[s];
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+        }
+        const x = (pad.left + ((col + 0.5) / cols) * plotW).toFixed(2);
+        const yHi = (midY - (maxV / peakVal) * (plotH * 0.44)).toFixed(2);
+        const yLo = (midY - (minV / peakVal) * (plotH * 0.44)).toFixed(2);
+        pathD += `M${x},${yHi}L${x},${yLo}`;
+    }
+
+    const waveG = svgEl('g', { 'clip-path': `url(#${clipId})` });
+
+    // Gate highlight region & excluded dimming
+    const gxStart = Math.max(pad.left, Math.min(pad.left + plotW, msToX(startMs)));
+    const gxEnd = Math.max(pad.left, Math.min(pad.left + plotW, msToX(endMs)));
+    if (gxStart > pad.left) {
+        waveG.appendChild(svgEl('rect', {
+            x: pad.left, y: pad.top, width: gxStart - pad.left, height: plotH,
+            fill: 'rgba(0,0,0,0.32)'
+        }));
+    }
+    if (gxEnd < pad.left + plotW) {
+        waveG.appendChild(svgEl('rect', {
+            x: gxEnd, y: pad.top, width: pad.left + plotW - gxEnd, height: plotH,
+            fill: 'rgba(0,0,0,0.32)'
+        }));
+    }
+    waveG.appendChild(svgEl('rect', {
+        x: gxStart, y: pad.top, width: Math.max(0, gxEnd - gxStart), height: plotH,
+        fill: 'var(--highlight-fill, rgba(179,150,228,0.14))'
+    }));
+
+    // Waveform path
+    if (pathD) {
+        waveG.appendChild(svgEl('path', {
+            d: pathD,
+            fill: 'none',
+            stroke: 'var(--highlight, #b396e4)',
+            'stroke-width': 1.2
+        }));
+    }
+
+    // Window envelope indicator line (top half)
+    const taperLeftEnd = Math.min(0, startMs + taperMs);
+    const taperRightStart = Math.max(0, endMs - taperMs);
+    const envPoints = [
+        [msToX(startMs), midY],
+        [msToX(taperLeftEnd), pad.top + 6],
+        [msToX(taperRightStart), pad.top + 6],
+        [msToX(endMs), midY]
+    ].map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    waveG.appendChild(svgEl('polyline', {
+        points: envPoints,
+        fill: 'none',
+        stroke: '#56d4c8',
+        'stroke-width': 1.2,
+        'stroke-dasharray': '3 3',
+        opacity: 0.75
+    }));
+
+    // Gate lines
+    waveG.appendChild(svgEl('line', {
+        x1: gxStart, y1: pad.top, x2: gxStart, y2: pad.top + plotH,
+        stroke: '#4cd964', 'stroke-width': 2
+    }));
+    waveG.appendChild(svgEl('line', {
+        x1: gxEnd, y1: pad.top, x2: gxEnd, y2: pad.top + plotH,
+        stroke: '#ff6b6b', 'stroke-width': 2
+    }));
+
+    svg.appendChild(waveG);
+
+    // Plot border
+    svg.appendChild(svgEl('rect', {
+        x: pad.left, y: pad.top, width: plotW, height: plotH, class: 'svg-plot-border'
+    }));
+
+    // Draggable handles for Start & End gate
+    if (typeof onGateChange === 'function') {
+        const makeHandle = (x, color, role, label) => {
+            const g = svgEl('g', { style: 'cursor: ew-resize;' });
+            g.appendChild(svgEl('rect', {
+                x: x - 6, y: pad.top, width: 12, height: 18, rx: 3, fill: color
+            }));
+            const txt = svgEl('text', {
+                x, y: pad.top + 12,
+                fill: '#111', 'font-size': 9, 'font-weight': 700, 'text-anchor': 'middle'
+            });
+            txt.textContent = label;
+            g.appendChild(txt);
+
+            g.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                g.setPointerCapture(e.pointerId);
+                const onMove = (ev) => {
+                    const rect = svg.getBoundingClientRect();
+                    const sx = ((ev.clientX - rect.left) / rect.width) * width;
+                    const ms = Math.max(viewStartMs, Math.min(viewEndMs, xToMs(sx)));
+                    if (role === 'start') {
+                        const clamped = Math.min(endMs - 0.5, ms);
+                        onGateChange({ startMs: Number(clamped.toFixed(2)), endMs });
+                    } else {
+                        const clamped = Math.max(startMs + 0.5, ms);
+                        onGateChange({ startMs, endMs: Number(clamped.toFixed(2)) });
+                    }
+                };
+                const onUp = () => {
+                    g.removeEventListener('pointermove', onMove);
+                    g.removeEventListener('pointerup', onUp);
+                    g.removeEventListener('pointercancel', onUp);
+                };
+                g.addEventListener('pointermove', onMove);
+                g.addEventListener('pointerup', onUp);
+                g.addEventListener('pointercancel', onUp);
+            });
+            return g;
+        };
+
+        svg.appendChild(makeHandle(gxStart, '#4cd964', 'start', 'S'));
+        svg.appendChild(makeHandle(gxEnd, '#ff6b6b', 'end', 'E'));
+    }
+}
+
+/**
+ * Renders a compact horizontal SVG input level meter (-60 dBFS to 0 dBFS).
+ * @param {SVGSVGElement} svg
+ * @param {number} rmsDb
+ * @param {number} peakDb
+ */
+export function renderLevelMeterSVG(svg, rmsDb = -60, peakDb = -60) {
+    if (!svg) return;
+    const width = 260;
+    const height = 18;
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.innerHTML = '';
+
+    const norm = (db) => Math.max(0, Math.min(1, (db + 60) / 60));
+    const rmsW = norm(rmsDb) * width;
+    const peakX = norm(peakDb) * width;
+
+    svg.appendChild(svgEl('rect', { x: 0, y: 2, width, height: 14, rx: 4, class: 'svg-bg-plot' }));
+
+    const fill = peakDb > -1.5 ? '#ff5555' : peakDb > -12 ? '#f1fa8c' : '#50fa7b';
+    if (rmsW > 0.5) {
+        svg.appendChild(svgEl('rect', { x: 0, y: 2, width: rmsW, height: 14, rx: 4, fill, opacity: 0.85 }));
+    }
+    if (peakX > 1) {
+        svg.appendChild(svgEl('line', {
+            x1: peakX, y1: 2, x2: peakX, y2: 16,
+            stroke: peakDb > -1.5 ? '#ff3333' : '#ffffff', 'stroke-width': 2
+        }));
+    }
+
+    const txt = svgEl('text', {
+        x: width - 6, y: 12, 'font-size': 9.5, 'text-anchor': 'end', fill: 'var(--text-primary)'
+    });
+    txt.textContent = peakDb <= -59 ? '-∞ dBFS' : `${peakDb.toFixed(1)} dBFS`;
+    svg.appendChild(txt);
+}

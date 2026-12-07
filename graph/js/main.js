@@ -7,6 +7,9 @@ import { initThemes } from './themes.js';
 import { initAbout } from './about.js';
 import { initUpdater } from './updater.js';
 import { initPEQPanel } from './peq-ui.js';
+import { openMathToolsModal } from './math-ui.js';
+import { openExportCurveModal } from './export-ui.js';
+import { openMeasureModal, importImpulseResponseFile } from './measure-ui.js';
 import { createPopup } from './popups.js';
 import {
     loadSavedLibrary,
@@ -101,9 +104,15 @@ window.addEventListener('resize', () => {
 const frFileInput = document.getElementById('frFileInput');
 const targetFileInput = document.getElementById('targetFileInput');
 const prefFileInput = document.getElementById('prefFileInput');
+const irFileInput = document.getElementById('irFileInput');
 const frUploadBtn = document.getElementById('frUploadBtn');
 const targetUploadBtn = document.getElementById('targetUploadBtn');
 const prefUploadBtn = document.getElementById('prefUploadBtn');
+const irUploadBtn = document.getElementById('irUploadBtn');
+const openMathToolsBtn = document.getElementById('openMathToolsBtn');
+const openMeasureBtn = document.getElementById('openMeasureBtn');
+const openExportCurveBtn = document.getElementById('openExportCurveBtn');
+const exportCurveBarBtn = document.getElementById('exportCurveBarBtn');
 const savedLibrarySection = document.getElementById('savedLibrarySection');
 const savedLibraryList = document.getElementById('savedLibraryList');
 
@@ -356,19 +365,54 @@ function renderCurveList() {
         const nameSpan = document.createElement('span');
         nameSpan.className = 'curveNameText';
         nameSpan.textContent = item.name;
-        nameSpan.title = `${item.filename} (${item.points.length} pts)`;
+        nameSpan.title = `${item.filename} (${item.points.length} pts) — double-click to rename`;
+
+        const startInlineRename = () => {
+            if (nameCell.querySelector('.curveRenameInput')) return;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'curveRenameInput';
+            input.value = item.name;
+            let done = false;
+            const commit = (save) => {
+                if (done) return;
+                done = true;
+                if (save && input.value.trim() && input.value.trim() !== item.name) {
+                    state.renameItem(item.id, input.value.trim());
+                } else {
+                    input.replaceWith(nameSpan);
+                }
+            };
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+                else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+            });
+            input.addEventListener('blur', () => commit(true));
+            nameSpan.replaceWith(input);
+            input.focus();
+            input.select();
+        };
+
+        nameSpan.addEventListener('dblclick', startInlineRename);
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'standardButton iconBtn renameBtn';
+        renameBtn.textContent = '✎';
+        renameBtn.title = 'Rename curve';
+        renameBtn.addEventListener('click', startInlineRename);
 
         if (item.isPEQ) {
             const peqBadge = document.createElement('span');
             peqBadge.className = 'kindBadge badge-peq';
             peqBadge.textContent = 'PEQ';
             peqBadge.title = `Remembers ${item.peqFilters?.length || 0} PEQ band(s)`;
-            nameCell.append(badge, peqBadge, nameSpan);
+            nameCell.append(badge, peqBadge, nameSpan, renameBtn);
         } else {
-            nameCell.append(badge, nameSpan);
+            nameCell.append(badge, nameSpan, renameBtn);
         }
 
-        // 4. Row action buttons (EQ + Split L/R for L+R groups)
+        // 4. Row action buttons (EQ, Export, Save, Split/Group L/R)
         const actionCell = document.createElement('div');
         actionCell.className = 'rowActionsCell';
 
@@ -383,6 +427,16 @@ function renderCurveList() {
             peqPanel.openForItem(item.id);
         });
         actionCell.appendChild(eqBtn);
+
+        const expBtn = document.createElement('button');
+        expBtn.type = 'button';
+        expBtn.className = 'standardButton splitBtn';
+        expBtn.textContent = 'Export';
+        expBtn.title = 'Export this curve with custom smoothing, PPO, and format';
+        expBtn.addEventListener('click', () => {
+            openExportCurveModal(state, item.id);
+        });
+        actionCell.appendChild(expBtn);
 
         if (item.kind === 'fr') {
             const saved = isCurveSaved('fr', item.name);
@@ -510,6 +564,10 @@ async function loadFiles(fileList, mode) {
     const failed = [];
     for (const file of files) {
         try {
+            if (/\.(wav|flac|mp3|ogg|aif|aiff|m4a)$/i.test(file.name) || file.type?.startsWith('audio/')) {
+                await importImpulseResponseFile(state, file);
+                continue;
+            }
             const text = await file.text();
             if (mode === 'preference') {
                 const pts = parsePreferenceBounds(text);
@@ -567,6 +625,35 @@ async function loadFiles(fileList, mode) {
 frUploadBtn.addEventListener('click', () => frFileInput.click());
 targetUploadBtn.addEventListener('click', () => targetFileInput.click());
 prefUploadBtn.addEventListener('click', () => prefFileInput.click());
+irUploadBtn?.addEventListener('click', () => irFileInput.click());
+
+irFileInput?.addEventListener('change', async () => {
+    const file = irFileInput.files?.[0];
+    irFileInput.value = '';
+    if (file) {
+        if (isMobileViewport()) setMobileSidebarOpen(false);
+        await importImpulseResponseFile(state, file);
+    }
+});
+
+openMathToolsBtn?.addEventListener('click', () => {
+    if (isMobileViewport()) setMobileSidebarOpen(false);
+    openMathToolsModal(state, 'math');
+});
+
+openMeasureBtn?.addEventListener('click', () => {
+    if (isMobileViewport()) setMobileSidebarOpen(false);
+    openMeasureModal(state);
+});
+
+openExportCurveBtn?.addEventListener('click', () => {
+    if (isMobileViewport()) setMobileSidebarOpen(false);
+    openExportCurveModal(state);
+});
+
+exportCurveBarBtn?.addEventListener('click', () => {
+    openExportCurveModal(state);
+});
 
 frFileInput.addEventListener('change', async () => {
     await loadFiles(frFileInput.files, 'fr');

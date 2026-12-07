@@ -74,6 +74,11 @@
             <button class="standardButton uploadBtn secondaryUpload" id="prefUploadBtn" title="Upload preference bound targets (freq, db, upper_db, lower_db)">
                 Load Preference Bounds
             </button>
+
+            <input type="file" id="irFileInput" class="hidden" accept=".wav,.flac,.mp3,.ogg,.aif,.aiff,audio/*"/>
+            <button class="standardButton uploadBtn secondaryUpload" id="irUploadBtn" title="Import an impulse response audio file (.wav) with interactive gating preview">
+                Import Impulse Response
+            </button>
         </div>
 
         <div class="sidebarSection hidden" id="savedLibrarySection">
@@ -184,6 +189,15 @@
         <button class="sidebarSection standardButton" id="openPeqBtn" title="Open Parametric EQ editor and Equalizer APO / Wavelet exporter">
             <b>PEQ Tools</b>
         </button>
+        <button class="sidebarSection standardButton" id="openMathToolsBtn" title="Curve math (SPL/TF operations), multi-segment tilt generator, and RMS/dB/Vector averaging">
+            <b>Math / Tilt / Average</b>
+        </button>
+        <button class="sidebarSection standardButton" id="openMeasureBtn" title="Measure frequency responses in the browser using sine sweeps or continuous noise">
+            <b>Measure FR (Mic)</b>
+        </button>
+        <button class="sidebarSection standardButton" id="openExportCurveBtn" title="Export a frequency response or target with custom smoothing, PPO, and format">
+            <b>Export Curve Data</b>
+        </button>
         <button class="sidebarSection standardButton" id="restoreDefault">
             <b>Restore Default Settings</b>
         </button>
@@ -204,8 +218,8 @@
                 <svg id="graphSvg" role="img" aria-label="Frequency Response Graph"></svg>
             </div>
             <div id="dropOverlay">
-                <h2>Drop CSV / TXT Files Here</h2>
-                <div>2 columns → Frequency Response &nbsp;•&nbsp; 4 columns → Preference Bounds</div>
+                <h2>Drop CSV / TXT / WAV Files Here</h2>
+                <div>2 columns → Frequency Response &nbsp;•&nbsp; 4 columns → Preference Bounds &nbsp;•&nbsp; WAV → Impulse Response</div>
             </div>
         </div>
 
@@ -215,6 +229,7 @@
                     <button id="toggleTray" class="standardButton altButton" title="Toggle the curves panel (H)">Hide</button>
                     <button id="exportSvgBtn" class="standardButton altButton" title="Download the current graph as a vector SVG">Export SVG</button>
                     <button id="exportPngBtn" class="standardButton altButton" title="Download the current graph as a PNG image">Export PNG</button>
+                    <button id="exportCurveBarBtn" class="standardButton altButton" title="Export a frequency response or target with custom smoothing and PPO">Export Curve</button>
                     <button id="clearAllBtn" class="standardButton altButton" title="Remove all loaded curves and targets">Clear All</button>
                     <span id="trayStats"></span>
                 </div>

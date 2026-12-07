@@ -404,6 +404,52 @@ export class GraphState {
     }
 
     /**
+     * Renames an existing FR, target, or preference bound.
+     * @param {string} id
+     * @param {string} newName
+     */
+    renameItem(id, newName) {
+        const item = this.getItem(id);
+        const trimmed = String(newName || '').trim();
+        if (!item || !trimmed) return null;
+        item.name = trimmed;
+        this.notify('items');
+        return item;
+    }
+
+    /**
+     * Adds a generated/computed/measured curve (Math, Tilt, Average, Measurement, or IR import).
+     * @param {string} name
+     * @param {Array<Object>} points
+     * @param {'fr'|'target'} [kind='fr']
+     * @param {Object} [extra]
+     */
+    addComputedCurve(name, points, kind = 'fr', extra = {}) {
+        const cleanName = String(name || '').trim() || (kind === 'target' ? 'Custom Target' : 'Computed FR');
+        const isTarget = kind === 'target';
+        const item = {
+            id: nextId(isTarget ? 'tgt' : 'fr'),
+            kind: isTarget ? 'target' : 'fr',
+            name: cleanName,
+            filename: `${cleanName}.csv`,
+            points,
+            color: isTarget ? DEFAULT_TARGET_COLOR : getDistinctColor(this.colorCounter++),
+            visible: true,
+            offsetDb: 0,
+            tilt: 0,
+            compensationId: '',
+            isGroup: false,
+            wasSplit: true,
+            left: null,
+            right: null,
+            ...extra
+        };
+        this.items.push(item);
+        this.notify('items');
+        return item;
+    }
+
+    /**
      * Sets compensation target for all FRs (and optionally preference bounds).
      */
     setGlobalCompensation(compId, includePreference = false) {

@@ -1,4 +1,4 @@
-const cacheName = 'v8';
+const cacheName = 'v9';
 
 const contentToCache = [
     './favicon.svg',
@@ -15,12 +15,17 @@ const contentToCache = [
     './js/about.js',
     './js/colors.js',
     './js/dsp.js',
+    './js/export-ui.js',
     './js/graph.js',
+    './js/ir-dsp.js',
+    './js/math-ui.js',
+    './js/measure-ui.js',
     './js/peq.js',
     './js/peq-ui.js',
     './js/popups.js',
     './js/state.js',
     './js/storage.js',
+    './js/svg-preview.js',
     './js/themes.js',
     './js/updater.js',
 

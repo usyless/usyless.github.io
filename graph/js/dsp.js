@@ -506,3 +506,402 @@ export function evaluateCurve(item, itemsById, settings) {
 
     return pts;
 }
+
+/**
+ * Evaluates a single RBJ biquad shelf (LSQ/HSQ) magnitude in dB at frequency f.
+ * Used by the tilt/curve generator so it has zero circular dependency on peq.js.
+ */
+function shelfMagnitudeDb(type, freq, gainDb, q, f, sampleRate = 96000) {
+    if (!gainDb || !Number.isFinite(gainDb)) return 0;
+    const fc = Math.max(1, Math.min(freq, sampleRate * 0.49));
+    const safeQ = Math.max(0.1, Number.isFinite(q) ? q : 0.7071);
+    const A = Math.pow(10, gainDb / 40);
+    const w0 = (2 * Math.PI * fc) / sampleRate;
+    const cosW = Math.cos(w0);
+    const sinW = Math.sin(w0);
+    const alpha = sinW / (2 * safeQ);
+    const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
+
+    let b0, b1, b2, a0, a1, a2;
+    if (type === 'low_shelf') {
+        b0 = A * ((A + 1) - (A - 1) * cosW + twoSqrtAAlpha);
+        b1 = 2 * A * ((A - 1) - (A + 1) * cosW);
+        b2 = A * ((A + 1) - (A - 1) * cosW - twoSqrtAAlpha);
+        a0 = (A + 1) + (A - 1) * cosW + twoSqrtAAlpha;
+        a1 = -2 * ((A - 1) + (A + 1) * cosW);
+        a2 = (A + 1) + (A - 1) * cosW - twoSqrtAAlpha;
+    } else {
+        b0 = A * ((A + 1) + (A - 1) * cosW + twoSqrtAAlpha);
+        b1 = -2 * A * ((A - 1) + (A + 1) * cosW);
+        b2 = A * ((A + 1) + (A - 1) * cosW - twoSqrtAAlpha);
+        a0 = (A + 1) - (A - 1) * cosW + twoSqrtAAlpha;
+        a1 = 2 * ((A - 1) - (A + 1) * cosW);
+        a2 = (A + 1) - (A - 1) * cosW - twoSqrtAAlpha;
+    }
+
+    const w = (2 * Math.PI * f) / sampleRate;
+    const cos1 = Math.cos(w);
+    const sin1 = Math.sin(w);
+    const cos2 = Math.cos(2 * w);
+    const sin2 = Math.sin(2 * w);
+
+    const numRe = b0 + b1 * cos1 + b2 * cos2;
+    const numIm = -(b1 * sin1 + b2 * sin2);
+    const denRe = a0 + a1 * cos1 + a2 * cos2;
+    const denIm = -(a1 * sin1 + a2 * sin2);
+
+    const magSq = (numRe * numRe + numIm * numIm) / Math.max(1e-30, denRe * denRe + denIm * denIm);
+    return 10 * Math.log10(Math.max(1e-30, magSq));
+}
+
+/**
+ * Generates a combined tilt / shelf / flat curve from an array of segments.
+ * Multiple segments are summed in dB (transfer-function multiplication).
+ *
+ * Segment types:
+ *  - { type: 'full', slope, pivotFreq }
+ *  - { type: 'low', slope, cornerFreq }       (tilt only for f < cornerFreq)
+ *  - { type: 'high', slope, cornerFreq }      (tilt only for f > cornerFreq)
+ *  - { type: 'band', slope, startFreq, endFreq, pivotFreq? }
+ *  - { type: 'low_shelf', gain, freq, q? }
+ *  - { type: 'high_shelf', gain, freq, q? }
+ *  - { type: 'flat', db }
+ *
+ * @param {Array<Object>} segments
+ * @param {{ minFreq?: number, maxFreq?: number, ppo?: number }} [options]
+ * @returns {Array<{freq: number, db: number}>}
+ */
+export function generateTiltCurve(segments, options = {}) {
+    const minFreq = Number.isFinite(options.minFreq) && options.minFreq > 0 ? options.minFreq : MIN_FREQ;
+    const maxFreq = Number.isFinite(options.maxFreq) && options.maxFreq > minFreq ? options.maxFreq : MAX_FREQ;
+    const ppo = Number.isFinite(options.ppo) && options.ppo > 0 ? options.ppo : 48;
+    const freqs = createLogGrid(minFreq, maxFreq, ppo);
+    const active = (segments || []).filter(s => s && s.enabled !== false);
+
+    return freqs.map((freq) => {
+        let db = 0;
+        for (const seg of active) {
+            if (seg.type === 'full') {
+                const slope = Number(seg.slope) || 0;
+                const pivot = Number(seg.pivotFreq) > 0 ? Number(seg.pivotFreq) : DEFAULT_PIVOT_FREQ;
+                db += slope * Math.log2(freq / pivot);
+            } else if (seg.type === 'low') {
+                const slope = Number(seg.slope) || 0;
+                const corner = Number(seg.cornerFreq) > 0 ? Number(seg.cornerFreq) : 200;
+                if (freq < corner) {
+                    db += slope * Math.log2(freq / corner);
+                }
+            } else if (seg.type === 'high') {
+                const slope = Number(seg.slope) || 0;
+                const corner = Number(seg.cornerFreq) > 0 ? Number(seg.cornerFreq) : 4000;
+                if (freq > corner) {
+                    db += slope * Math.log2(freq / corner);
+                }
+            } else if (seg.type === 'band') {
+                const slope = Number(seg.slope) || 0;
+                const f1 = Math.max(1, Number(seg.startFreq) || 100);
+                const f2 = Math.max(1, Number(seg.endFreq) || 4000);
+                const lo = Math.min(f1, f2);
+                const hi = Math.max(f1, f2);
+                const pivot = Number(seg.pivotFreq) > 0 ? Number(seg.pivotFreq) : lo;
+                const clamped = Math.min(hi, Math.max(lo, freq));
+                db += slope * Math.log2(clamped / pivot);
+            } else if (seg.type === 'low_shelf' || seg.type === 'high_shelf') {
+                const gain = Number(seg.gain) || 0;
+                const fc = Number(seg.freq) > 0 ? Number(seg.freq) : (seg.type === 'low_shelf' ? 105 : 8000);
+                const q = Number(seg.q) > 0 ? Number(seg.q) : 0.7071;
+                db += shelfMagnitudeDb(seg.type, fc, gain, q, freq);
+            } else if (seg.type === 'flat') {
+                db += Number(seg.db) || 0;
+            }
+        }
+        return { freq, db };
+    });
+}
+
+/**
+ * Performs logarithmic SPL / transfer-function mathematics on one or two curves.
+ *
+ * Operations:
+ *  - 'multiply_tf' : Transfer function product  (A × B in linear = dB_A + dB_B)
+ *  - 'divide_tf'   : Transfer function ratio    (A ÷ B in linear = dB_A - dB_B)
+ *  - 'power_sum'   : Acoustic power sum         (10·log10(10^(A/10) + 10^(B/10)))
+ *  - 'power_sub'   : Acoustic power difference  (10·log10(max(eps, 10^(A/10) - 10^(B/10))))
+ *  - 'coherent_sum': Coherent amplitude sum     (20·log10(10^(A/20) + 10^(B/20)))
+ *  - 'coherent_sub': Coherent amplitude diff    (20·log10(max(eps, |10^(A/20) - 10^(B/20)|)))
+ *  - 'scale_db'    : Scale dB by constant k     (dB_A * k)
+ *  - 'divide_db'   : Divide dB by constant k    (dB_A / k)
+ *  - 'offset_db'   : Add constant dB offset c   (dB_A + c)
+ *
+ * @param {Array<{freq: number, db: number, phase?: number}>} pointsA
+ * @param {Array<{freq: number, db: number, phase?: number}>|null} pointsB
+ * @param {string} op
+ * @param {{ scalar?: number }} [options]
+ * @returns {Array<{freq: number, db: number, phase?: number}>}
+ */
+export function combineCurvesMath(pointsA, pointsB, op, options = {}) {
+    if (!Array.isArray(pointsA) || pointsA.length === 0) return [];
+
+    const scalar = Number(options.scalar);
+    if (op === 'scale_db') {
+        const k = Number.isFinite(scalar) ? scalar : 1;
+        return pointsA.map(p => ({ freq: p.freq, db: p.db * k }));
+    }
+    if (op === 'divide_db') {
+        const k = Number.isFinite(scalar) && Math.abs(scalar) > 1e-12 ? scalar : 1;
+        return pointsA.map(p => ({ freq: p.freq, db: p.db / k }));
+    }
+    if (op === 'offset_db') {
+        const c = Number.isFinite(scalar) ? scalar : 0;
+        return pointsA.map(p => ({ freq: p.freq, db: p.db + c }));
+    }
+
+    if (!Array.isArray(pointsB) || pointsB.length === 0) return [];
+
+    const minF = Math.max(pointsA[0].freq, pointsB[0].freq);
+    const maxF = Math.min(pointsA[pointsA.length - 1].freq, pointsB[pointsB.length - 1].freq);
+    if (minF > maxF) return [];
+
+    const freqSet = new Set();
+    for (const p of pointsA) {
+        if (p.freq >= minF && p.freq <= maxF) freqSet.add(p.freq);
+    }
+    for (const p of pointsB) {
+        if (p.freq >= minF && p.freq <= maxF) freqSet.add(p.freq);
+    }
+    const freqs = Array.from(freqSet).sort((a, b) => a - b);
+
+    const hasPhaseA = typeof pointsA[0].phase === 'number';
+    const hasPhaseB = typeof pointsB[0].phase === 'number';
+
+    const result = [];
+    for (const freq of freqs) {
+        const a = interpolateLogX(pointsA, freq, 'db', false);
+        const b = interpolateLogX(pointsB, freq, 'db', false);
+        if (a === null || b === null) continue;
+
+        let db;
+        if (op === 'multiply_tf') {
+            db = a + b;
+        } else if (op === 'divide_tf') {
+            db = a - b;
+        } else if (op === 'power_sum') {
+            // Numerically stable log-sum-exp in base 10: m + 10*log10(10^((a-m)/10) + 10^((b-m)/10))
+            const m = Math.max(a, b);
+            db = m + 10 * Math.log10(Math.pow(10, (a - m) / 10) + Math.pow(10, (b - m) / 10));
+        } else if (op === 'power_sub') {
+            const pA = Math.pow(10, a / 10);
+            const pB = Math.pow(10, b / 10);
+            const diff = pA - pB;
+            db = diff > 1e-12 ? 10 * Math.log10(diff) : -120;
+        } else if (op === 'coherent_sum') {
+            const m = Math.max(a, b);
+            db = m + 20 * Math.log10(Math.pow(10, (a - m) / 20) + Math.pow(10, (b - m) / 20));
+        } else if (op === 'coherent_sub') {
+            const ampA = Math.pow(10, a / 20);
+            const ampB = Math.pow(10, b / 20);
+            const diff = Math.abs(ampA - ampB);
+            db = diff > 1e-6 ? 20 * Math.log10(diff) : -120;
+        } else {
+            db = a + b;
+        }
+
+        const out = { freq, db };
+        if (hasPhaseA && hasPhaseB && (op === 'multiply_tf' || op === 'divide_tf')) {
+            const phA = interpolateLogX(pointsA, freq, 'phase', false);
+            const phB = interpolateLogX(pointsB, freq, 'phase', false);
+            if (phA !== null && phB !== null) {
+                out.phase = op === 'multiply_tf' ? phA + phB : phA - phB;
+            }
+        }
+        result.push(out);
+    }
+
+    return result;
+}
+
+/**
+ * Averages multiple frequency response curves using RMS, dB, or Vector averaging.
+ *
+ * - 'db'     : Arithmetic mean of dB values: (1/N) * sum(dB_i)
+ * - 'rms'    : Power / RMS average: 10 * log10((1/N) * sum(10^(dB_i / 10)))
+ * - 'vector' : Complex phasor average: 20 * log10(|(1/N) * sum(10^(dB_i / 20) * e^(j*phase_i))|)
+ *              (uses pt.phase in radians when available, otherwise 0 rad)
+ *
+ * @param {Array<Array<{freq: number, db: number, phase?: number}>>} curvesList
+ * @param {'rms'|'db'|'vector'} [mode='rms']
+ * @param {{ ppo?: number, alignFreq?: number|null }} [options]
+ * @returns {Array<{freq: number, db: number, phase?: number}>}
+ */
+export function averageCurves(curvesList, mode = 'rms', options = {}) {
+    const valid = (curvesList || []).filter(c => Array.isArray(c) && c.length >= 2);
+    if (valid.length === 0) return [];
+    if (valid.length === 1) return valid[0].map(p => ({ ...p }));
+
+    const minF = Math.max(...valid.map(c => c[0].freq));
+    const maxF = Math.min(...valid.map(c => c[c.length - 1].freq));
+    if (minF > maxF) return [];
+
+    // Optional alignment at a single frequency before averaging
+    let offsets = valid.map(() => 0);
+    if (Number.isFinite(options.alignFreq) && options.alignFreq > 0) {
+        const vals = valid.map(c => interpolateLogX(c, options.alignFreq, 'db', true));
+        const meanVal = vals.reduce((s, v) => s + (v ?? 0), 0) / vals.length;
+        offsets = vals.map(v => (v === null ? 0 : meanVal - v));
+    }
+
+    let freqs;
+    if (Number.isFinite(options.ppo) && options.ppo > 0) {
+        freqs = createLogGrid(minF, maxF, options.ppo);
+    } else {
+        const freqSet = new Set();
+        for (const c of valid) {
+            for (const p of c) {
+                if (p.freq >= minF && p.freq <= maxF) freqSet.add(p.freq);
+            }
+        }
+        freqs = Array.from(freqSet).sort((a, b) => a - b);
+    }
+
+    const anyPhase = valid.some(c => typeof c[0].phase === 'number');
+    const n = valid.length;
+    const result = [];
+
+    for (const freq of freqs) {
+        const dbs = [];
+        const phases = [];
+        let ok = true;
+        for (let i = 0; i < n; i++) {
+            const v = interpolateLogX(valid[i], freq, 'db', false);
+            if (v === null) {
+                ok = false;
+                break;
+            }
+            dbs.push(v + offsets[i]);
+            if (mode === 'vector') {
+                const ph = typeof valid[i][0].phase === 'number'
+                    ? (interpolateLogX(valid[i], freq, 'phase', false) ?? 0)
+                    : 0;
+                phases.push(ph);
+            }
+        }
+        if (!ok) continue;
+
+        if (mode === 'db') {
+            let sum = 0;
+            for (const d of dbs) sum += d;
+            result.push({ freq, db: sum / n });
+        } else if (mode === 'vector') {
+            const maxDb = Math.max(...dbs);
+            let sumRe = 0;
+            let sumIm = 0;
+            for (let i = 0; i < n; i++) {
+                const amp = Math.pow(10, (dbs[i] - maxDb) / 20);
+                sumRe += amp * Math.cos(phases[i]);
+                sumIm += amp * Math.sin(phases[i]);
+            }
+            const avgRe = sumRe / n;
+            const avgIm = sumIm / n;
+            const mag = Math.hypot(avgRe, avgIm);
+            const db = mag > 1e-12 ? maxDb + 20 * Math.log10(mag) : maxDb - 240;
+            const pt = { freq, db };
+            if (anyPhase) pt.phase = Math.atan2(avgIm, avgRe);
+            result.push(pt);
+        } else {
+            // RMS (power average) using numerically stable log-sum-exp
+            const maxDb = Math.max(...dbs);
+            let sumPow = 0;
+            for (const d of dbs) {
+                sumPow += Math.pow(10, (d - maxDb) / 10);
+            }
+            const db = maxDb + 10 * Math.log10(sumPow / n);
+            result.push({ freq, db });
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Resamples a curve onto a logarithmic PPO grid within [minFreq, maxFreq].
+ * If ppo <= 0, filters original points to [minFreq, maxFreq].
+ *
+ * @param {Array<Object>} points
+ * @param {number} ppo
+ * @param {number} [minFreq=20]
+ * @param {number} [maxFreq=20000]
+ * @param {string[]} [keys=['db']]
+ * @returns {Array<Object>}
+ */
+export function resampleCurve(points, ppo, minFreq = MIN_FREQ, maxFreq = MAX_FREQ, keys = ['db']) {
+    if (!Array.isArray(points) || points.length === 0) return [];
+    const lo = Math.max(points[0].freq, Number.isFinite(minFreq) && minFreq > 0 ? minFreq : MIN_FREQ);
+    const hi = Math.min(points[points.length - 1].freq, Number.isFinite(maxFreq) && maxFreq > lo ? maxFreq : MAX_FREQ);
+    if (lo > hi) return [];
+
+    if (!ppo || ppo <= 0) {
+        return points.filter(p => p.freq >= lo && p.freq <= hi).map(p => ({ ...p }));
+    }
+
+    const freqs = createLogGrid(lo, hi, ppo);
+    const out = [];
+    for (const freq of freqs) {
+        const pt = { freq };
+        let valid = true;
+        for (const k of keys) {
+            const v = interpolateLogX(points, freq, k, false);
+            if (v === null) {
+                valid = false;
+                break;
+            }
+            pt[k] = v;
+        }
+        if (valid) out.push(pt);
+    }
+    return out;
+}
+
+/**
+ * Formats frequency response / preference bound points as CSV, TSV, or REW TXT.
+ * @param {Array<Object>} points
+ * @param {{ format?: 'csv'|'tsv'|'rew', decimals?: number, isPreference?: boolean, name?: string }} [options]
+ * @returns {string}
+ */
+export function formatCurveExport(points, options = {}) {
+    const format = options.format || 'csv';
+    const decimals = Number.isInteger(options.decimals) ? Math.max(1, Math.min(6, options.decimals)) : 2;
+    const isPref = Boolean(options.isPreference);
+    const lines = [];
+
+    if (format === 'rew') {
+        lines.push(`* Exported from UsyGraph${options.name ? `: ${options.name}` : ''}`);
+        lines.push(isPref ? '* Freq(Hz) SPL(dB) Upper(dB) Lower(dB)' : '* Freq(Hz) SPL(dB)');
+        for (const p of points) {
+            if (isPref) {
+                lines.push(`${p.freq.toFixed(decimals)} ${p.db.toFixed(decimals)} ${p.upper.toFixed(decimals)} ${p.lower.toFixed(decimals)}`);
+            } else {
+                lines.push(`${p.freq.toFixed(decimals)} ${p.db.toFixed(decimals)}`);
+            }
+        }
+    } else if (format === 'tsv') {
+        lines.push(isPref ? 'frequency\traw\tupper\tlower' : 'frequency\traw');
+        for (const p of points) {
+            if (isPref) {
+                lines.push(`${p.freq.toFixed(decimals)}\t${p.db.toFixed(decimals)}\t${p.upper.toFixed(decimals)}\t${p.lower.toFixed(decimals)}`);
+            } else {
+                lines.push(`${p.freq.toFixed(decimals)}\t${p.db.toFixed(decimals)}`);
+            }
+        }
+    } else {
+        lines.push(isPref ? 'frequency,raw,upper,lower' : 'frequency,raw');
+        for (const p of points) {
+            if (isPref) {
+                lines.push(`${p.freq.toFixed(decimals)},${p.db.toFixed(decimals)},${p.upper.toFixed(decimals)},${p.lower.toFixed(decimals)}`);
+            } else {
+                lines.push(`${p.freq.toFixed(decimals)},${p.db.toFixed(decimals)}`);
+            }
+        }
+    }
+
+    return lines.join('\n') + '\n';
+}
