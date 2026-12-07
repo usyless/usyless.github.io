@@ -393,8 +393,17 @@ export function openIRGatingModal(state, irInfo) {
             }
         );
 
+        const irMinFreq = Number.isFinite(options.minFreq) && options.minFreq > 0
+            ? options.minFreq
+            : state.settings.xMinFreq;
+        const irMaxFreq = Number.isFinite(options.maxFreq) && options.maxFreq > irMinFreq
+            ? options.maxFreq
+            : state.settings.xMaxFreq;
+
         lastGated = gateImpulseResponse(ir, sampleRate, startMs, endMs, taperMs, peakInfo.peakIndex);
         lastFrPoints = impulseResponseToFR(lastGated.gated, sampleRate, {
+            minFreq: irMinFreq,
+            maxFreq: irMaxFreq,
             ppo: Number(ppoSelect.value) || 48,
             peakOffset: lastGated.gatedPeakIndex,
             calibrationPoints: micCal.getActivePoints()
@@ -402,7 +411,7 @@ export function openIRGatingModal(state, irInfo) {
 
         renderFRPreviewSVG(irFrSvg, [
             { points: lastFrPoints, color: 'var(--highlight, #b396e4)', width: 2.2 }
-        ]);
+        ], { minFreq: irMinFreq, maxFreq: irMaxFreq });
 
         const gateLenMs = Math.max(0.1, endMs - startMs);
         const minValidHz = Math.round(1000 / gateLenMs);
@@ -599,14 +608,14 @@ export function openMeasureModal(state) {
     `;
     const sweepStartInput = document.createElement('input');
     sweepStartInput.type = 'number';
-    sweepStartInput.min = '10';
-    sweepStartInput.max = '1000';
-    sweepStartInput.value = '20';
+    sweepStartInput.min = '1';
+    sweepStartInput.max = '50000';
+    sweepStartInput.value = String(Math.max(1, state.settings.xMinFreq || 20));
     const sweepEndInput = document.createElement('input');
     sweepEndInput.type = 'number';
-    sweepEndInput.min = '1000';
-    sweepEndInput.max = '24000';
-    sweepEndInput.value = '20000';
+    sweepEndInput.min = '10';
+    sweepEndInput.max = '96000';
+    sweepEndInput.value = String(Math.min(96000, state.settings.xMaxFreq || 20000));
     sweepOpts.append(
         makeField('Sweep Precision (Length)', sweepDurSel),
         makeField('Start Freq (Hz)', sweepStartInput),
@@ -632,6 +641,21 @@ export function openMeasureModal(state) {
         makeField('FFT Resolution', noiseFftSel)
     );
 
+    const getSweepFreqRange = () => {
+        const minFreq = Math.max(1, Number(sweepStartInput.value) || 20);
+        const rawMax = Number(sweepEndInput.value) || 20000;
+        const maxFreq = rawMax > minFreq ? rawMax : Math.max(20000, minFreq * 2);
+        return { minFreq, maxFreq };
+    };
+
+    const getPreviewFreqRange = () => (
+        method === 'sweep'
+            ? getSweepFreqRange()
+            : { minFreq: state.settings.xMinFreq, maxFreq: state.settings.xMaxFreq }
+    );
+
+    let lastSweepRange = getSweepFreqRange();
+
     sweepTabBtn.addEventListener('click', () => {
         if (isRunning) return;
         method = 'sweep';
@@ -640,6 +664,12 @@ export function openMeasureModal(state) {
         sweepOpts.classList.remove('hidden');
         noiseOpts.classList.add('hidden');
         updateActionButtons();
+        if (!lastSweepIR) {
+            renderFRPreviewSVG(livePreviewSvg, [], {
+                ...getPreviewFreqRange(),
+                emptyText: 'Press Start Measurement to begin real-time preview'
+            });
+        }
     });
 
     noiseTabBtn.addEventListener('click', () => {
@@ -650,12 +680,48 @@ export function openMeasureModal(state) {
         noiseOpts.classList.remove('hidden');
         sweepOpts.classList.add('hidden');
         updateActionButtons();
+        if (lastNoiseFR.length < 2) {
+            renderFRPreviewSVG(livePreviewSvg, [], {
+                ...getPreviewFreqRange(),
+                emptyText: 'Press Start Measurement to begin real-time preview'
+            });
+        }
     });
+
+    const onSweepRangeChange = () => {
+        if (isRunning || method !== 'sweep') return;
+        const range = getSweepFreqRange();
+        if (lastSweepIR) {
+            lastSweepRange = range;
+            const peak = findIRPeak(lastSweepIR);
+            const gated = gateImpulseResponse(lastSweepIR, lastSweepSampleRate, -5, 100, 1, peak.peakIndex);
+            const fr = impulseResponseToFR(gated.gated, lastSweepSampleRate, {
+                minFreq: range.minFreq,
+                maxFreq: range.maxFreq,
+                ppo: 48,
+                peakOffset: gated.gatedPeakIndex,
+                calibrationPoints: micCal.getActivePoints()
+            });
+            renderFRPreviewSVG(livePreviewSvg, [
+                { points: fr, color: 'var(--highlight, #b396e4)', width: 2.2 }
+            ], range);
+        } else {
+            renderFRPreviewSVG(livePreviewSvg, [], {
+                ...range,
+                emptyText: 'Press Start Measurement to begin real-time preview'
+            });
+        }
+    };
+    sweepStartInput.addEventListener('input', onSweepRangeChange);
+    sweepEndInput.addEventListener('input', onSweepRangeChange);
 
     // 4. Live SVG FR Preview
     const livePreviewSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     livePreviewSvg.classList.add('toolPreviewSvg');
-    renderFRPreviewSVG(livePreviewSvg, [], { emptyText: 'Press Start Measurement to begin real-time preview' });
+    renderFRPreviewSVG(livePreviewSvg, [], {
+        ...getPreviewFreqRange(),
+        emptyText: 'Press Start Measurement to begin real-time preview'
+    });
 
     const statusLine = document.createElement('div');
     statusLine.className = 'toolHint';
@@ -829,8 +895,9 @@ export function openMeasureModal(state) {
 
         const sampleRate = audioCtx.sampleRate;
         const durationSec = Number(sweepDurSel.value) || 5;
-        const startFreq = Math.max(10, Number(sweepStartInput.value) || 20);
+        const startFreq = Math.max(1, Number(sweepStartInput.value) || 20);
         const endFreq = Math.min(sampleRate * 0.48, Number(sweepEndInput.value) || 20000);
+        lastSweepRange = { minFreq: startFreq, maxFreq: endFreq };
         const gainLinear = Math.pow(10, (Number(levelRange.value) || -12) / 20);
         const tailSec = 0.5;
 
@@ -891,6 +958,8 @@ export function openMeasureModal(state) {
                 const peak = findIRPeak(ir);
                 const gated = gateImpulseResponse(ir, sampleRate, -5, 100, 1, peak.peakIndex);
                 const fr = impulseResponseToFR(gated.gated, sampleRate, {
+                    minFreq: startFreq,
+                    maxFreq: endFreq,
                     ppo: 48,
                     peakOffset: gated.gatedPeakIndex,
                     calibrationPoints: micCal.getActivePoints()
@@ -898,7 +967,7 @@ export function openMeasureModal(state) {
 
                 renderFRPreviewSVG(livePreviewSvg, [
                     { points: fr, color: 'var(--highlight, #b396e4)', width: 2.2 }
-                ]);
+                ], { minFreq: startFreq, maxFreq: endFreq });
                 statusLine.textContent = `Sweep complete! Deconvolved IR (${sampleRate} Hz). Click "Gate / Export IR" to inspect & gate the impulse response, or "Add FR to Graph".`;
                 updateActionButtons();
             }, 20);
@@ -941,7 +1010,7 @@ export function openMeasureModal(state) {
                 }
                 renderFRPreviewSVG(livePreviewSvg, [
                     { points: livePreviewPts, color: 'var(--highlight, #b396e4)', width: 2 }
-                ], { highlightFreq: instFreq });
+                ], { minFreq: startFreq, maxFreq: endFreq, highlightFreq: instFreq });
                 statusLine.textContent = `Sweeping… ${Math.round(instFreq)} Hz (${Math.min(100, Math.round((elapsed / durationSec) * 100))}%)`;
             } else if (elapsed > durationSec) {
                 statusLine.textContent = 'Capturing decay tail…';
@@ -1025,13 +1094,17 @@ export function openMeasureModal(state) {
 
                     const avg = new Float64Array(accPower.length);
                     for (let k = 0; k < accPower.length; k++) avg[k] = accPower[k] / frameCount;
+                    const noiseMinFreq = state.settings.xMinFreq;
+                    const noiseMaxFreq = state.settings.xMaxFreq;
                     lastNoiseFR = noisePowerSpectrumToFR(avg, sampleRate, noiseType, {
+                        minFreq: noiseMinFreq,
+                        maxFreq: noiseMaxFreq,
                         ppo: 48,
                         calibrationPoints: micCal.getActivePoints()
                     });
                     renderFRPreviewSVG(livePreviewSvg, [
                         { points: lastNoiseFR, color: 'var(--highlight, #b396e4)', width: 2.2 }
-                    ]);
+                    ], { minFreq: noiseMinFreq, maxFreq: noiseMaxFreq });
                     const secs = ((performance.now() - startedAt) / 1000).toFixed(1);
                     statusLine.textContent = `Averaging ${noiseType} noise… ${frameCount} frames (${secs}s) — press Stop Noise when accuracy looks stable.`;
                 }
@@ -1071,6 +1144,8 @@ export function openMeasureModal(state) {
             name: nameInput.value.trim() || 'Sweep Measurement',
             sampleRate: lastSweepSampleRate,
             channels: [lastSweepIR],
+            minFreq: lastSweepRange.minFreq,
+            maxFreq: lastSweepRange.maxFreq,
             overlay: true
         });
     });
@@ -1084,6 +1159,8 @@ export function openMeasureModal(state) {
             const peak = findIRPeak(lastSweepIR);
             const gated = gateImpulseResponse(lastSweepIR, lastSweepSampleRate, -5, 100, 1, peak.peakIndex);
             const fr = impulseResponseToFR(gated.gated, lastSweepSampleRate, {
+                minFreq: lastSweepRange.minFreq,
+                maxFreq: lastSweepRange.maxFreq,
                 ppo: 48,
                 peakOffset: gated.gatedPeakIndex,
                 calibrationPoints: micCal.getActivePoints()

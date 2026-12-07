@@ -1,12 +1,9 @@
 'use strict';
 
 import { MIN_FREQ, MAX_FREQ } from './dsp.js';
+import { generateLogXTicks } from './graph.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const LOG_MIN = Math.log10(MIN_FREQ);
-const LOG_MAX = Math.log10(MAX_FREQ);
-
-const X_TICKS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
 function svgEl(tag, attrs = {}) {
     const el = document.createElementNS(SVG_NS, tag);
@@ -17,7 +14,14 @@ function svgEl(tag, attrs = {}) {
 }
 
 function fmtFreq(f) {
-    return f >= 1000 ? `${f / 1000}k` : `${f}`;
+    if (f >= 1000) {
+        const k = f / 1000;
+        return Math.abs(k - Math.round(k)) < 1e-6 ? `${Math.round(k)}k` : `${Number(k.toFixed(1))}k`;
+    }
+    if (f < 10 && Math.abs(f - Math.round(f)) > 1e-6) {
+        return `${Number(f.toFixed(1))}`;
+    }
+    return `${Math.round(f)}`;
 }
 
 /**
@@ -50,13 +54,18 @@ export function renderFRPreviewSVG(svg, curves = [], options = {}) {
     svg.appendChild(svgEl('rect', { x: 0, y: 0, width, height, class: 'svg-bg-outer', rx: 6 }));
     svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, class: 'svg-bg-plot' }));
 
+    const safeMin = Number.isFinite(options.minFreq) && options.minFreq > 0 ? options.minFreq : MIN_FREQ;
+    const safeMax = Number.isFinite(options.maxFreq) && options.maxFreq > safeMin ? options.maxFreq : Math.max(MAX_FREQ, safeMin * 2);
+    const logMin = Math.log10(safeMin);
+    const logMax = Math.log10(safeMax);
+
     // Determine Y range automatically if not explicitly supplied
     let minDb = Infinity;
     let maxDb = -Infinity;
     for (const c of curves) {
         if (!c?.points?.length) continue;
         for (const p of c.points) {
-            if (p.freq < MIN_FREQ || p.freq > MAX_FREQ) continue;
+            if (p.freq < safeMin || p.freq > safeMax) continue;
             if (Number.isFinite(p.db)) {
                 if (p.db < minDb) minDb = p.db;
                 if (p.db > maxDb) maxDb = p.db;
@@ -78,7 +87,7 @@ export function renderFRPreviewSVG(svg, curves = [], options = {}) {
     const yMax = yCenter + yRange * 0.5;
 
     const freqToX = (f) => {
-        const t = (Math.log10(Math.max(MIN_FREQ, Math.min(MAX_FREQ, f))) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+        const t = (Math.log10(Math.max(1e-6, f)) - logMin) / (logMax - logMin);
         return pad.left + t * plotW;
     };
     const dbToY = (db) => {
@@ -88,16 +97,23 @@ export function renderFRPreviewSVG(svg, curves = [], options = {}) {
 
     // Grid X
     const gridG = svgEl('g');
-    for (const f of X_TICKS) {
+    const xTicks = generateLogXTicks(safeMin, safeMax);
+    let lastLabelRight = -Infinity;
+    for (const { freq: f, isMajor, isDecade } of xTicks) {
+        if (!isMajor) continue;
         const x = freqToX(f);
-        const isDecade = f === 100 || f === 1000 || f === 10000;
         gridG.appendChild(svgEl('line', {
             x1: x, y1: pad.top, x2: x, y2: pad.top + plotH,
             class: isDecade ? 'svg-grid-major' : 'svg-grid-minor'
         }));
-        const lbl = svgEl('text', { x, y: pad.top + plotH + 14, class: 'svg-tick-x' });
-        lbl.textContent = fmtFreq(f);
-        gridG.appendChild(lbl);
+        const label = fmtFreq(f);
+        const approxW = label.length * 6.5;
+        if (x - approxW / 2 > lastLabelRight + 5) {
+            const lbl = svgEl('text', { x, y: pad.top + plotH + 14, class: 'svg-tick-x' });
+            lbl.textContent = label;
+            gridG.appendChild(lbl);
+            lastLabelRight = x + approxW / 2;
+        }
     }
 
     // Grid Y
@@ -116,7 +132,7 @@ export function renderFRPreviewSVG(svg, curves = [], options = {}) {
     svg.appendChild(gridG);
 
     // Optional live sweep frequency cursor
-    if (Number.isFinite(options.highlightFreq) && options.highlightFreq >= MIN_FREQ && options.highlightFreq <= MAX_FREQ) {
+    if (Number.isFinite(options.highlightFreq) && options.highlightFreq >= safeMin && options.highlightFreq <= safeMax) {
         const hx = freqToX(options.highlightFreq);
         svg.appendChild(svgEl('line', {
             x1: hx, y1: pad.top, x2: hx, y2: pad.top + plotH,

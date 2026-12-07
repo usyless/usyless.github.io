@@ -105,14 +105,14 @@ export function openExportCurveModal(state, initialItemId = '') {
     const minFreqInput = document.createElement('input');
     minFreqInput.type = 'number';
     minFreqInput.min = '1';
-    minFreqInput.max = '20000';
-    minFreqInput.value = '20';
+    minFreqInput.max = '100000';
+    minFreqInput.value = String(state.settings.xMinFreq || 20);
 
     const maxFreqInput = document.createElement('input');
     maxFreqInput.type = 'number';
-    maxFreqInput.min = '20';
-    maxFreqInput.max = '48000';
-    maxFreqInput.value = '20000';
+    maxFreqInput.min = '10';
+    maxFreqInput.max = '200000';
+    maxFreqInput.value = String(state.settings.xMaxFreq || 20000);
 
     const makeField = (label, el) => {
         const g = document.createElement('div');
@@ -251,7 +251,13 @@ export function openExportCurveModal(state, initialItemId = '') {
         if (exportedPoints.length >= 2) {
             curves.push({ points: exportedPoints, color: 'var(--highlight, #b396e4)', width: 2.3 });
         }
-        renderFRPreviewSVG(previewSvg, curves, { emptyText: 'No points in selected range' });
+        const minF = parseFloat(minFreqInput.value) || 20;
+        const maxF = parseFloat(maxFreqInput.value) || 20000;
+        renderFRPreviewSVG(previewSvg, curves, {
+            minFreq: minF,
+            maxFreq: maxF,
+            emptyText: 'No points in selected range'
+        });
 
         if (exportedPoints.length >= 2) {
             const f0 = exportedPoints[0].freq.toFixed(1);

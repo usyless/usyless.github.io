@@ -314,6 +314,8 @@ export function openMathToolsModal(state, initialTab = 'math') {
         if (lastMathResult.length) previewCurves.push({ points: lastMathResult, color: 'var(--highlight, #b396e4)', width: 2.3 });
 
         renderFRPreviewSVG(mathPreviewSvg, previewCurves, {
+            minFreq: state.settings.xMinFreq,
+            maxFreq: state.settings.xMaxFreq,
             emptyText: state.items.length === 0 ? 'Load curves or generate a tilt first' : 'No overlapping frequency range'
         });
         mathAddBtn.disabled = lastMathResult.length < 2;
@@ -478,17 +480,17 @@ export function openMathToolsModal(state, initialTab = 'math') {
 
             if (seg.type === 'full') {
                 addNum('dB/oct', 'slope', seg.slope ?? -1, '0.1');
-                addNum('Pivot Hz', 'pivotFreq', seg.pivotFreq ?? 1000, '10', 20, 20000);
+                addNum('Pivot Hz', 'pivotFreq', seg.pivotFreq ?? 1000, '10', 1, 200000);
             } else if (seg.type === 'low' || seg.type === 'high') {
                 addNum('dB/oct', 'slope', seg.slope ?? -1.5, '0.1');
-                addNum('Corner Hz', 'cornerFreq', seg.cornerFreq ?? (seg.type === 'low' ? 250 : 4000), '10', 20, 20000);
+                addNum('Corner Hz', 'cornerFreq', seg.cornerFreq ?? (seg.type === 'low' ? 250 : 4000), '10', 1, 200000);
             } else if (seg.type === 'band') {
                 addNum('dB/oct', 'slope', seg.slope ?? -1, '0.1');
-                addNum('From Hz', 'startFreq', seg.startFreq ?? 200, '10', 20, 20000);
-                addNum('To Hz', 'endFreq', seg.endFreq ?? 3000, '10', 20, 20000);
+                addNum('From Hz', 'startFreq', seg.startFreq ?? 200, '10', 1, 200000);
+                addNum('To Hz', 'endFreq', seg.endFreq ?? 3000, '10', 1, 200000);
             } else if (seg.type === 'low_shelf' || seg.type === 'high_shelf') {
                 addNum('Gain dB', 'gain', seg.gain ?? 3, '0.5');
-                addNum('Freq Hz', 'freq', seg.freq ?? (seg.type === 'low_shelf' ? 105 : 8000), '10', 20, 20000);
+                addNum('Freq Hz', 'freq', seg.freq ?? (seg.type === 'low_shelf' ? 105 : 8000), '10', 1, 200000);
                 addNum('Q', 'q', seg.q ?? 0.71, '0.05', 0.1, 10);
             } else if (seg.type === 'flat') {
                 addNum('Level dB', 'db', seg.db ?? 0, '0.5');
@@ -513,7 +515,9 @@ export function openMathToolsModal(state, initialTab = 'math') {
     let lastTiltPoints = [];
     function updateTiltPreview() {
         const ppo = Number(tiltPpoSelect.value) || 48;
-        const tiltPts = generateTiltCurve(tiltSegments, { ppo });
+        const minFreq = state.settings.xMinFreq;
+        const maxFreq = state.settings.xMaxFreq;
+        const tiltPts = generateTiltCurve(tiltSegments, { ppo, minFreq, maxFreq });
         const baseItem = tiltApplySelect.value ? state.getItem(tiltApplySelect.value) : null;
 
         if (baseItem) {
@@ -521,12 +525,12 @@ export function openMathToolsModal(state, initialTab = 'math') {
             renderFRPreviewSVG(tiltPreviewSvg, [
                 { points: baseItem.points, color: baseItem.color, width: 1.2, opacity: 0.45, dashed: true },
                 { points: lastTiltPoints, color: 'var(--highlight, #b396e4)', width: 2.3 }
-            ]);
+            ], { minFreq, maxFreq });
         } else {
             lastTiltPoints = tiltPts;
             renderFRPreviewSVG(tiltPreviewSvg, [
                 { points: tiltPts, color: 'var(--highlight, #b396e4)', width: 2.3 }
-            ]);
+            ], { minFreq, maxFreq });
         }
         tiltAddBtn.disabled = lastTiltPoints.length < 2;
     }
@@ -667,8 +671,8 @@ export function openMathToolsModal(state, initialTab = 'math') {
     const alignFreqInput = document.createElement('input');
     alignFreqInput.type = 'number';
     alignFreqInput.value = '1000';
-    alignFreqInput.min = '20';
-    alignFreqInput.max = '20000';
+    alignFreqInput.min = '1';
+    alignFreqInput.max = '200000';
     alignFreqInput.style.maxWidth = '90px';
     alignChk.addEventListener('change', () => updateAveragePreview());
     alignFreqInput.addEventListener('input', () => updateAveragePreview());
@@ -716,7 +720,11 @@ export function openMathToolsModal(state, initialTab = 'math') {
 
         if (chosen.length < 2) {
             lastAvgPoints = [];
-            renderFRPreviewSVG(avgPreviewSvg, [], { emptyText: 'Select at least 2 curves to average' });
+            renderFRPreviewSVG(avgPreviewSvg, [], {
+                minFreq: state.settings.xMinFreq,
+                maxFreq: state.settings.xMaxFreq,
+                emptyText: 'Select at least 2 curves to average'
+            });
             avgAddBtn.disabled = true;
             return;
         }
@@ -728,7 +736,11 @@ export function openMathToolsModal(state, initialTab = 'math') {
         if (lastAvgPoints.length) {
             curves.push({ points: lastAvgPoints, color: 'var(--highlight, #b396e4)', width: 2.4 });
         }
-        renderFRPreviewSVG(avgPreviewSvg, curves, { emptyText: 'No overlapping frequency range' });
+        renderFRPreviewSVG(avgPreviewSvg, curves, {
+            minFreq: state.settings.xMinFreq,
+            maxFreq: state.settings.xMaxFreq,
+            emptyText: 'No overlapping frequency range'
+        });
         avgAddBtn.disabled = lastAvgPoints.length < 2;
     }
 
