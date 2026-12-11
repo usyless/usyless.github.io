@@ -1,94 +1,19 @@
 'use strict';
 
 import { MIN_FREQ, MAX_FREQ, evaluateCurve, interpolateLogX } from './dsp.js';
+import {
+    parseAspectRatio,
+    computeFittedSize,
+    generateLogXTicks,
+    svgEl,
+    renderFRGrid
+} from '../shared/fr-graph-core.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-export function parseAspectRatio(ratioStr) {
-    if (typeof ratioStr === 'number' && Number.isFinite(ratioStr) && ratioStr > 0) {
-        return ratioStr;
-    }
-    const parts = String(ratioStr || '16:9').split(/[:/]/).map(Number);
-    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[0] > 0 && parts[1] > 0) {
-        return parts[0] / parts[1];
-    }
-    return 16 / 9;
-}
-
-export function computeFittedSize(availW, availH, fixedAspectRatio, aspectRatioStr = '16:9') {
-    const safeW = Math.max(200, Math.floor(availW));
-    const safeH = Math.max(120, Math.floor(availH));
-    if (!fixedAspectRatio) {
-        return { width: safeW, height: Math.max(180, safeH) };
-    }
-    const ratio = parseAspectRatio(aspectRatioStr);
-    let w = safeW;
-    let h = w / ratio;
-    if (h > safeH) {
-        h = safeH;
-        w = h * ratio;
-    }
-    return {
-        width: Math.max(200, Math.floor(w)),
-        height: Math.max(100, Math.floor(h))
-    };
-}
-
-export function generateLogXTicks(xMin, xMax) {
-    const safeMin = Number.isFinite(xMin) && xMin > 0 ? xMin : MIN_FREQ;
-    const safeMax = Number.isFinite(xMax) && xMax > safeMin ? xMax : Math.max(MAX_FREQ, safeMin * 2);
-    const decadesSpan = Math.log10(safeMax) - Math.log10(safeMin);
-    const majorMultipliers = decadesSpan > 4.2 ? new Set([1, 2, 5]) : new Set([1, 2, 3, 5]);
-
-    const startDec = Math.floor(Math.log10(safeMin));
-    const endDec = Math.ceil(Math.log10(safeMax));
-    const ticks = [];
-
-    for (let d = startDec; d <= endDec; d++) {
-        const base = Math.pow(10, d);
-        for (let m = 1; m <= 9; m++) {
-            const raw = base * m;
-            const freq = Number(raw.toPrecision(10));
-            if (freq < safeMin * (1 - 1e-9) || freq > safeMax * (1 + 1e-9)) continue;
-            ticks.push({
-                freq,
-                isDecade: m === 1,
-                isMajor: majorMultipliers.has(m)
-            });
-        }
-    }
-    return ticks;
-}
-
-function svgEl(tag, attrs = {}) {
-    const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-        el.setAttribute(k, String(v));
-    }
-    return el;
-}
-
-function formatFreq(f) {
-    if (f >= 1000) {
-        const k = f / 1000;
-        return Math.abs(k - Math.round(k)) < 1e-6 ? `${Math.round(k)}k` : `${Number(k.toFixed(1))}k`;
-    }
-    if (f < 10 && Math.abs(f - Math.round(f)) > 1e-6) {
-        return `${Number(f.toFixed(1))}`;
-    }
-    return `${Math.round(f)}`;
-}
+export { parseAspectRatio, computeFittedSize, generateLogXTicks };
 
 function formatFreqDetailed(f) {
     if (f >= 1000) return `${(f / 1000).toFixed(2)} kHz`;
     return `${f.toFixed(1)} Hz`;
-}
-
-function getYTickSteps(yRange) {
-    if (yRange <= 20) return { major: 2, minor: 1 };
-    if (yRange <= 60) return { major: 5, minor: 1 };
-    if (yRange <= 120) return { major: 10, minor: 5 };
-    return { major: 20, minor: 5 };
 }
 
 export class FrequencyGraph {
@@ -444,95 +369,23 @@ export class FrequencyGraph {
     }
 
     _renderGrid(pLeft, pRight, pTop, pBottom) {
-        this.gridLayer.innerHTML = '';
         const { yMin, yMax } = this.getYBounds();
-        const { major: yMajor, minor: yMinor } = getYTickSteps(yMax - yMin);
-
-        const minorPath = [];
-        const majorPath = [];
-        const strongPath = [];
-
-        // Y grid lines + labels
-        const firstMinorY = Math.ceil(yMin / yMinor) * yMinor;
-        for (let db = firstMinorY; db <= yMax + 1e-6; db += yMinor) {
-            const cleanDb = Math.abs(db) < 1e-9 ? 0 : Math.round(db * 1000) / 1000;
-            const y = Math.round(this.dbToY(cleanDb)) + 0.5;
-            const isMajor = Math.abs(cleanDb % yMajor) < 1e-6;
-
-            if (!isMajor) {
-                minorPath.push(`M${pLeft} ${y}H${pRight}`);
-            } else {
-                if (cleanDb === 0) strongPath.push(`M${pLeft} ${y}H${pRight}`);
-                else majorPath.push(`M${pLeft} ${y}H${pRight}`);
-
-                const lbl = svgEl('text', {
-                    x: pLeft - 8,
-                    y,
-                    class: 'svg-tick-y'
-                });
-                lbl.textContent = `${cleanDb}`;
-                this.gridLayer.appendChild(lbl);
-            }
-        }
-
-        // X logarithmic grid lines + labels
         const { xMin, xMax } = this.getXBounds();
-        const xTicks = generateLogXTicks(xMin, xMax);
-        let lastLabelRight = -Infinity;
-        for (const { freq, isMajor, isDecade } of xTicks) {
-            const x = Math.round(this.freqToX(freq)) + 0.5;
-
-            if (!isMajor) {
-                minorPath.push(`M${x} ${pTop}V${pBottom}`);
-            } else {
-                if (isDecade) strongPath.push(`M${x} ${pTop}V${pBottom}`);
-                else majorPath.push(`M${x} ${pTop}V${pBottom}`);
-
-                const label = formatFreq(freq);
-                const approxW = label.length * 7;
-                if (x - approxW / 2 > lastLabelRight + 6) {
-                    const lbl = svgEl('text', {
-                        x,
-                        y: pBottom + 15,
-                        class: 'svg-tick-x'
-                    });
-                    lbl.textContent = label;
-                    this.gridLayer.appendChild(lbl);
-                    lastLabelRight = x + approxW / 2;
-                }
-            }
-        }
-
-        // Insert grid paths behind labels
-        const pathsFrag = document.createDocumentFragment();
-        if (minorPath.length) {
-            pathsFrag.appendChild(svgEl('path', { d: minorPath.join(''), class: 'svg-grid-minor' }));
-        }
-        if (majorPath.length) {
-            pathsFrag.appendChild(svgEl('path', { d: majorPath.join(''), class: 'svg-grid-major' }));
-        }
-        if (strongPath.length) {
-            pathsFrag.appendChild(svgEl('path', { d: strongPath.join(''), class: 'svg-grid-strong' }));
-        }
-        this.gridLayer.prepend(pathsFrag);
-
-        // Axis titles
-        const xTitle = svgEl('text', {
-            x: (pLeft + pRight) / 2,
-            y: this.height - 6,
-            class: 'svg-axis-title'
+        renderFRGrid(this.gridLayer, {
+            plotLeft: pLeft,
+            plotRight: pRight,
+            plotTop: pTop,
+            plotBottom: pBottom,
+            xMin,
+            xMax,
+            yMin,
+            yMax,
+            snapPixels: true,
+            scale: 1,
+            showAxisTitles: true,
+            xTitleOffsetY: this.height - 6 - pBottom,
+            yTitleOffsetX: pLeft - 15
         });
-        xTitle.textContent = 'Frequency (Hz)';
-
-        const yTitle = svgEl('text', {
-            x: 0,
-            y: 0,
-            transform: `translate(15, ${(pTop + pBottom) / 2}) rotate(-90)`,
-            class: 'svg-axis-title'
-        });
-        yTitle.textContent = 'SPL (dB)';
-
-        this.gridLayer.append(xTitle, yTitle);
     }
 
     _renderWatermark(pLeft, pBottom) {

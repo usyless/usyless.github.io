@@ -1,4 +1,4 @@
-const cacheName = 'v15';
+const cacheName = 'v16';
 
 const contentToCache = [
     './favicon.svg',
@@ -28,6 +28,9 @@ const contentToCache = [
     './js/svg-preview.js',
     './js/themes.js',
     './js/updater.js',
+
+    './shared/fr-dsp.js',
+    './shared/fr-graph-core.js',
 
     './assets/fonts/open-sans-latin-400-normal.woff2',
     './assets/fonts/open-sans-latin-700-normal.woff2',
