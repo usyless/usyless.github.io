@@ -74,7 +74,26 @@ main {
     }
 }
 
-#projects {
+.categoryHeader {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    margin-top: 30px;
+
+    h2 {
+        font-size: 2.5em;
+        margin: 0 0 8px 0;
+    }
+
+    p {
+        margin: 0;
+        opacity: 0.8;
+    }
+}
+
+.projects {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -106,6 +125,44 @@ main {
 
             img {
                 height: 50%;
+                object-fit: contain;
+            }
+        }
+
+        &.project-multi > div {
+            img {
+                height: 40%;
+            }
+
+            h4 {
+                margin: 12px 0 8px 0;
+            }
+
+            p {
+                margin: 0 0 12px 0;
+            }
+        }
+
+        .project-links {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: auto;
+
+            a {
+                text-decoration: none;
+                color: #dfdfdf;
+                font-size: 0.9em;
+                padding: 6px 12px;
+                border-radius: 10px;
+                background-color: #29185e;
+                border: 1px solid #4d3596;
+                transition: background-color 0.15s ease-in-out;
+
+                &:hover {
+                    background-color: #3a2771;
+                }
             }
         }
 
