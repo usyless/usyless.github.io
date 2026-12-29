@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /trace-old/
+Disallow: /ignore-this/
+
+Sitemap: https://usyless.uk/sitemap.xml
